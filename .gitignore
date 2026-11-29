@@ -1,4 +1,4 @@
 node_modules
 
-# Working copy of the users, created from data/data-backup.json at startup
+# Written by older versions of the app; data now lives in memory
 data/data.json

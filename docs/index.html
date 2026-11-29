@@ -145,6 +145,7 @@
     <li><a href="#graphql">GraphQL API</a></li>
     <li><a href="#rest-vs-gql">REST vs GraphQL</a></li>
     <li><a href="#frontend">Web UI</a></li>
+    <li><a href="#automation">Automating the app</a></li>
     <li><a href="#deploy">Docker &amp; CI</a></li>
     <li><a href="#extending">Making changes</a></li>
     <li><a href="#issues">Known issues</a></li>
@@ -158,7 +159,7 @@
   <p>How the demo users service is built, what each API does, and what to watch for when you change it.</p>
   <div class="facts">
     <span>Node.js 24</span><span>Express 4</span><span>Apollo Server 3</span>
-    <span>Port 9899</span><span>JSON file storage</span><span>No build step</span>
+    <span>Port 9899</span><span>In-memory workspaces</span><span>No build step</span>
   </div>
 </header>
 
@@ -179,12 +180,14 @@
 <h2>Running it</h2>
 <h3>Locally</h3>
 <pre><code>npm install
-npm start          # node index.js → http://localhost:9899</code></pre>
-<p>There is no dev or watch script. <code>nodemon</code> is a dev dependency, so <code>npx nodemon index.js</code> gives you restart-on-save. Note that a restart clears every login key (see <a href="#auth">Authentication</a>).</p>
+npm start          # node index.js → http://localhost:9899
+PORT=9911 npm start   # any other port, e.g. to run several copies in CI</code></pre>
+<p>There is no dev or watch script. <code>nodemon</code> is a dev dependency, so <code>npx nodemon index.js</code> gives you restart-on-save. Note that a restart clears every login key and every workspace, so all data goes back to the seed users (see <a href="#data">Data storage</a>).</p>
 
 <h3>With Docker</h3>
 <pre><code>docker build -t users-app-demo .
 docker run -p 9899:9899 users-app-demo</code></pre>
+<p>The image has a <code>HEALTHCHECK</code> that calls <code>/api/health</code>.</p>
 
 <h3>URLs once it is running</h3>
 <table>
@@ -193,6 +196,7 @@ docker run -p 9899:9899 users-app-demo</code></pre>
   <tr><td><code>/usersPage.html</code></td><td>Users table (needs a login key in <code>localStorage</code>)</td></tr>
   <tr><td><code>/api-docs/</code></td><td>Swagger UI, generated from JSDoc comments in <code>routes/*.js</code></td></tr>
   <tr><td><code>/graphql</code></td><td>GraphQL endpoint and explorer</td></tr>
+  <tr><td><code>/api/health</code></td><td>Public health check; returns 200 once the server is ready</td></tr>
 </table>
 
 <h3>Seed accounts</h3>
@@ -208,24 +212,26 @@ docker run -p 9899:9899 users-app-demo</code></pre>
 <!-- ============================================================ -->
 <section id="layout">
 <h2>Project layout</h2>
-<pre class="tree"><code>index.js                  <span class="c"># entry point: Express app, middleware order, Apollo, listen(9899)</span>
+<pre class="tree"><code>index.js                  <span class="c"># entry point: Express app, middleware order, Apollo, listen(PORT or 9899)</span>
 graphql.js                <span class="c"># GraphQL schema (typeDefs) and resolvers</span>
 swagger.js                <span class="c"># OpenAPI definition; scans routes/*.js for @swagger blocks</span>
 routes/
   login.js                <span class="c"># POST /api/login, POST /api/logout (public router)</span>
+  health.js               <span class="c"># GET /api/health (public)</span>
+  testSupport.js          <span class="c"># /api/test/* setup endpoints (workspace, reset, seed)</span>
   users.js                <span class="c"># /api/users/* routes + Swagger JSDoc</span>
 controllers/
   userController.js       <span class="c"># REST handlers for /api/users</span>
 middleware/
-  auth.js                 <span class="c"># API key store, isValidApiKey(), apiKeyAuth middleware</span>
+  auth.js                 <span class="c"># API key store (key → expiry, workspace), apiKeyAuth middleware</span>
+  workspace.js            <span class="c"># resolveWorkspace(), workspaceContext middleware</span>
 models/
   User.js                 <span class="c"># User class; User.toPublic() strips the password</span>
 utils/
-  dataUtils.js            <span class="c"># read/write/reset data/data.json</span>
+  dataUtils.js            <span class="c"># in-memory workspaces created from the seed data</span>
   userValidation.js       <span class="c"># shared validation used by REST and GraphQL</span>
 data/
-  data-backup.json        <span class="c"># tracked seed data</span>
-  data.json               <span class="c"># working copy (git-ignored, created at startup)</span>
+  data-backup.json        <span class="c"># seed data every workspace starts from</span>
 public/                   <span class="c"># static web UI, served by express.static</span>
   index.html, usersPage.html
   scripts/index.js, scripts/usersPage.js, scripts/theme.js
@@ -241,7 +247,7 @@ Dockerfile, .dockerignore
 <p>The order of middleware in <code>index.js</code> matters. Requests pass through it top to bottom:</p>
 <figure>
 <svg viewBox="0 0 760 360" role="img" aria-labelledby="flow-title">
-  <title id="flow-title">Middleware order: JSON parser, static files, content-type header, Swagger, login routes, GraphQL with API-key context, protected users routes, 404 handler, error handler; both APIs read and write data.json</title>
+  <title id="flow-title">Middleware order: JSON parser, static files, content-type header, Swagger, login routes, GraphQL with API-key context, protected users and test routes, 404 handler, error handler; both APIs read and write the request&#39;s workspace in memory</title>
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" class="arrow"/>
@@ -258,11 +264,11 @@ Dockerfile, .dockerignore
     <rect class="box" x="20" y="160" width="260" height="38" rx="6"/>
     <text class="lbl" x="34" y="184">/api-docs/ → Swagger UI</text>
     <rect class="box" x="20" y="210" width="260" height="38" rx="6"/>
-    <text class="lbl" x="34" y="234">/api → login.js (public)</text>
+    <text class="lbl" x="34" y="234">/api → health.js, login.js (public)</text>
     <rect class="box hl" x="20" y="260" width="260" height="38" rx="6"/>
     <text class="lbl" x="34" y="284">/graphql → Apollo (key in context)</text>
     <rect class="box hl" x="20" y="310" width="260" height="38" rx="6"/>
-    <text class="lbl" x="34" y="334">/api/users → apiKeyAuth → users.js</text>
+    <text class="lbl" x="34" y="334">/api/users, /api/test → key → workspace</text>
   </g>
   <g>
     <path class="edge" d="M150 48 V60" marker-end="url(#ah)"/>
@@ -275,7 +281,7 @@ Dockerfile, .dockerignore
   <!-- right side: auth + data -->
   <rect class="box" x="420" y="60" width="300" height="60" rx="6"/>
   <text class="lbl" x="436" y="85">middleware/auth.js</text>
-  <text class="sub" x="436" y="105">isValidApiKey(x-api-key)</text>
+  <text class="sub" x="436" y="105">+ workspace.js: pick workspace</text>
   <path class="edge" d="M280 279 C350 279 350 100 418 95" marker-end="url(#ah)"/>
   <path class="edge" d="M280 329 C370 329 370 110 418 108" marker-end="url(#ah)"/>
   <text class="elbl" x="352" y="200">checks key</text>
@@ -287,8 +293,8 @@ Dockerfile, .dockerignore
   <text class="elbl" x="578" y="164">valid key</text>
 
   <rect class="box hl" x="420" y="290" width="300" height="56" rx="6"/>
-  <text class="lbl" x="436" y="314">data/data.json</text>
-  <text class="sub" x="436" y="333">read + rewritten each request</text>
+  <text class="lbl" x="436" y="314">utils/dataUtils.js workspaces</text>
+  <text class="sub" x="436" y="333">in memory, seeded from data-backup.json</text>
   <path class="edge" d="M570 260 V288" marker-end="url(#ah)"/>
 
   <text class="elbl" x="420" y="30">Unmatched → JSON 404</text>
@@ -308,19 +314,19 @@ Dockerfile, .dockerignore
 <!-- ============================================================ -->
 <section id="auth">
 <h2>Authentication</h2>
-<p>Everything except <code>POST /api/login</code>, Swagger and the static UI needs an <code>x-api-key</code> header. <code>middleware/auth.js</code> accepts two kinds of key:</p>
+<p>Everything except <code>POST /api/login</code>, <code>GET /api/health</code>, Swagger and the static UI needs an <code>x-api-key</code> header. <code>middleware/auth.js</code> accepts two kinds of key:</p>
 <table>
   <tr><th>Key</th><th>Where it comes from</th><th>Lifetime</th></tr>
   <tr><td>Fixed automation key</td><td>Hard-coded as <code>VALID_API_KEY</code> in <code>middleware/auth.js</code></td><td>Never expires; cannot be revoked</td></tr>
   <tr><td>Login key</td><td><code>crypto.randomUUID()</code> returned by <code>POST /api/login</code></td><td>24 hours (<code>API_KEY_TTL_MS</code>), or until logout or a server restart</td></tr>
 </table>
-<p>Login keys are kept in an in-memory <code>Map</code> of key → expiry time. Expired keys are removed lazily: when someone checks that key, and in bulk whenever a new key is added.</p>
+<p>Login keys are kept in an in-memory <code>Map</code> of key → <code>{ expiresAt, workspace }</code>. Expired keys are removed lazily: when someone checks that key, and in bulk whenever a new key is added.</p>
 
 <pre><code># 1. log in
 curl -s -X POST localhost:9899/api/login \
   -H 'Content-Type: application/json' \
   -d '{"username":"johndoe","password":"$test123#"}'
-# → {"apiKey":"1f0c…"}
+# → {"apiKey":"1f0c…","workspace":"9b2e…"}
 
 # 2. use the key
 curl -s localhost:9899/api/users -H 'x-api-key: 1f0c…'
@@ -329,25 +335,35 @@ curl -s localhost:9899/api/users -H 'x-api-key: 1f0c…'
 curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</code></pre>
 
 <p>For GraphQL, Apollo's <code>context</code> function calls the same <code>isValidApiKey()</code> and throws <code>AuthenticationError</code> if the key is wrong. In the explorer, add the key under <em>Headers</em>.</p>
-<div class="note"><p>Login compares the username and password as typed against the stored values. Passwords are stored in plain text in the JSON file, and the API never returns them (<code>User.toPublic()</code> for REST; the GraphQL <code>User</code> type has no <code>password</code> field).</p></div>
+<div class="note"><p>Login compares the username and password as typed against the stored values. Passwords are stored in plain text, and the API never returns them (<code>User.toPublic()</code> for REST; the GraphQL <code>User</code> type has no <code>password</code> field).</p></div>
 </section>
 
 <!-- ============================================================ -->
 <section id="data">
 <h2>Data storage</h2>
-<p><code>utils/dataUtils.js</code> handles all file access:</p>
+<p>Users live in memory, in <strong>workspaces</strong>. A workspace is a private copy of the users, created from <code>data/data-backup.json</code> the first time it is used. Separate workspaces let tests run in parallel, and several people practise at once, without one test's add, delete or reset affecting another. Nothing is written to disk: a restart brings every workspace back to the seed.</p>
+<h3>Which workspace a request uses</h3>
+<p><code>resolveWorkspace()</code> in <code>middleware/workspace.js</code> decides, for REST and GraphQL alike:</p>
+<ol>
+  <li>the <code>x-workspace</code> header, if sent (1–64 letters, digits, <code>-</code> or <code>_</code>; anything else is a 400);</li>
+  <li>otherwise, the workspace the login key was issued for;</li>
+  <li>otherwise (the fixed automation key), the shared <code>default</code> workspace.</li>
+</ol>
+<p>REST responses echo the choice in an <code>x-workspace</code> response header. <code>POST /api/login</code> signs in to the workspace named in its <code>x-workspace</code> header, so a user created there can log in; without the header it creates a new workspace with the seed users. Either way the response is <code>{apiKey, workspace}</code>.</p>
+<p>The web UI keeps one random workspace id per browser in <code>localStorage["users-app-workspace"]</code> and sends it on sign-in and on every call. Each browser, and so each Playwright browser context or Selenium session, gets its own data automatically, and the data survives signing out and back in. The users page shows the id at the bottom.</p>
+<h3><code>utils/dataUtils.js</code></h3>
 <table>
   <tr><th>Function</th><th>What it does</th></tr>
-  <tr><td><code>ensureDataFile()</code></td><td>Copies <code>data-backup.json</code> to <code>data.json</code> if <code>data.json</code> is missing. Called at startup and by every <code>getData()</code>.</td></tr>
-  <tr><td><code>getData()</code></td><td>Reads and parses <code>data.json</code> synchronously. Returns <code>{ lastUserId, users: [...] }</code>, filling in <code>lastUserId</code> from the highest existing id if the file has none.</td></tr>
-  <tr><td><code>saveData(data)</code></td><td>Raises <code>lastUserId</code> to the highest id being saved, then writes the whole object back, pretty-printed.</td></tr>
-  <tr><td><code>resetData()</code></td><td>Overwrites <code>data.json</code> with the backup.</td></tr>
+  <tr><td><code>getData(workspace)</code></td><td>Returns a <em>copy</em> of <code>{ lastUserId, users }</code>, creating the workspace from the seed if needed. Callers change the copy freely; nothing sticks until <code>saveData</code>, so a request that fails half way leaves no trace.</td></tr>
+  <tr><td><code>saveData(workspace, data)</code></td><td>Raises <code>lastUserId</code> to the highest id being saved and stores the data.</td></tr>
+  <tr><td><code>resetData(workspace)</code></td><td>Puts the seed data back.</td></tr>
+  <tr><td><code>seedUsers()</code></td><td>A copy of the seed users.</td></tr>
 </table>
 <ul>
-  <li><code>data/data.json</code> is git-ignored and docker-ignored. Changes made through the app never show up in your working tree, and every Docker container starts from the seed.</li>
-  <li>To change the seed users, edit <code>data/data-backup.json</code>, then reset (<code>PUT /api/users/reset-data</code>, the <code>resetData</code> mutation, or the <em>Reset data</em> button) or delete <code>data.json</code>.</li>
-  <li>New ids come from <code>nextUserId(data)</code>: <code>lastUserId + 1</code>. <code>lastUserId</code> only goes up, so a deleted user's id is never reused, and the ids in the table can have gaps. Keep <code>lastUserId</code> in <code>data-backup.json</code> at least as high as the highest seed id.</li>
-  <li>All file I/O is synchronous, so a single request's read-modify-write cannot be interleaved with another's within one process. Running more than one process against the same file is not safe.</li>
+  <li>Workspaces unused for 24 hours are removed (never <code>default</code>), and at most 1000 are kept; past that, the least recently used goes first.</li>
+  <li>To change the seed users, edit <code>data/data-backup.json</code> and restart. It is read once at startup.</li>
+  <li>New ids come from <code>nextUserId(data)</code>: <code>lastUserId + 1</code>. <code>lastUserId</code> only goes up, so a deleted user's id is never reused, and ids can have gaps. Keep <code>lastUserId</code> in <code>data-backup.json</code> at least as high as the highest seed id.</li>
+  <li>Workspaces are per process. Running several instances behind one address means each has its own workspaces and login keys.</li>
 </ul>
 </section>
 
@@ -374,19 +390,26 @@ curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</c
 <p>Base path <code>/api</code>. Request and response bodies are JSON. Errors look like <code>{"message": "…"}</code>; 500s also include <code>error</code>.</p>
 <table>
   <tr><th>Method</th><th>Path</th><th>Success</th><th>Other responses</th></tr>
-  <tr><td><span class="verb">POST</span></td><td><code>/login</code></td><td>200 <code>{apiKey}</code></td><td>401 bad credentials</td></tr>
+  <tr><td><span class="verb">GET</span></td><td><code>/health</code></td><td>200 <code>{status, uptimeSeconds, workspaces}</code></td><td>Public</td></tr>
+  <tr><td><span class="verb">POST</span></td><td><code>/login</code></td><td>200 <code>{apiKey, workspace}</code></td><td>400 bad <code>x-workspace</code>; 401 bad credentials</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/logout</code></td><td>204</td><td>Always 204, even for an unknown key</td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/users</code></td><td>200 array</td><td>204 if there are no users</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/users</code></td><td>201 user</td><td>400 validation</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/users/bulk</code></td><td>201 array</td><td>400 if the body is not an array or any user fails; <strong>nothing is saved</strong></td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/users/search?name=&amp;email=</code></td><td>200 array</td><td>204 no match; 400 if a parameter is repeated</td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/users/count</code></td><td>200 <code>{count}</code></td><td></td></tr>
-  <tr><td><span class="verb">PUT</span></td><td><code>/users/reset-data</code></td><td>200 <code>{message}</code></td><td>500 if the copy fails</td></tr>
+  <tr><td><span class="verb">PUT</span></td><td><code>/users/reset-data</code></td><td>200 <code>{message, workspace}</code></td><td>Resets the caller's workspace only</td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/users/:id</code></td><td>200 user</td><td>404</td></tr>
   <tr><td><span class="verb">PUT</span></td><td><code>/users/:id</code></td><td>200 user</td><td>400 validation, 403 protected, 404</td></tr>
   <tr><td><span class="verb">DELETE</span></td><td><code>/users/:id</code></td><td>204</td><td>403 protected, 404</td></tr>
+  <tr><td><span class="verb">GET</span></td><td><code>/test/workspace</code></td><td>200 <code>{workspace, userCount, lastUserId}</code></td><td></td></tr>
+  <tr><td><span class="verb">POST</span></td><td><code>/test/reset</code></td><td>200 <code>{message, workspace, userCount}</code></td><td></td></tr>
+  <tr><td><span class="verb">POST</span></td><td><code>/test/seed</code></td><td>201 <code>{workspace, users}</code></td><td>400 if <code>users</code> isn't an array or any user fails; <strong>nothing changes</strong></td></tr>
 </table>
-<p>All <code>/users</code> routes return 401 <code>{"message":"Unauthorized: Invalid API Key"}</code> without a valid key.</p>
+<p>All <code>/users</code> and <code>/test</code> routes return 401 <code>{"message":"Unauthorized: Invalid API Key"}</code> without a valid key, and 400 for an invalid <code>x-workspace</code> header. They all act on the caller's workspace only.</p>
+<ul>
+  <li><strong><code>POST /test/seed</code></strong> body: <code>{"users": [...], "keepSampleUsers": false}</code>. It starts from the protected users only (<code>admin</code>, <code>srinivasaimandi</code>), or from all seed users when <code>keepSampleUsers</code> is true, then adds the given users with ids from 9 upwards, so ids are the same on every run. Users are validated like <code>POST /users</code>.</li>
+</ul>
 <ul>
   <li><strong>Route order:</strong> in <code>routes/users.js</code>, <code>/search</code>, <code>/count</code>, <code>/reset-data</code> and <code>/bulk</code> are declared before <code>/:id</code>. Keep new fixed paths above <code>/:id</code>, or they will be treated as ids.</li>
   <li><strong>Search</strong> is a case-insensitive substring match. When both <code>name</code> and <code>email</code> are given, a user must match both.</li>
@@ -460,17 +483,56 @@ type Mutation {
   <li>Dialogs are native <code>&lt;dialog&gt;</code> elements, so <kbd>Esc</kbd> closes them; clicking the dimmed backdrop does too.</li>
   <li>User data is always inserted with <code>textContent</code>, never <code>innerHTML</code> (see <code>buildRow()</code>). Keep it that way to avoid XSS from stored names.</li>
 </ul>
-<p>Automation scripts target the element ids listed above. Treat them as a public interface and don't rename them casually. Rows carry <code>data-user-id</code>, and their buttons have the classes <code>edit-btn</code> and <code>delete-btn</code>.</p>
+<p>For locators, use the <code>data-testid</code> attributes listed in <a href="#automation">Automating the app</a> rather than these ids.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="automation">
+<h2>Automating the app</h2>
+<p>The app is built as a practice target for Selenium and Playwright. These are the rules it keeps for test code.</p>
+<h3>Locators</h3>
+<ul>
+  <li>Every element a test needs has a <code>data-testid</code>. Treat these as a public contract: they don't change when the design does. Element <code>id</code>s, classes and text may change.</li>
+  <li>Playwright: <code>page.getByTestId('add-user-button')</code>. Selenium: <code>By.cssSelector("[data-testid='add-user-button']")</code>.</li>
+  <li>Buttons, inputs and dialogs also have accessible names, so <code>getByRole</code> and <code>getByLabel</code> work too.</li>
+  <li>Rows repeat, so pick one by data rather than by position: <code>[data-testid="user-row"][data-username="johndoe"]</code>. Rows also carry <code>data-user-id</code>.</li>
+</ul>
+<h3>Test isolation</h3>
+<ul>
+  <li><strong>UI tests:</strong> a fresh browser context or WebDriver session gets its own workspace automatically, so parallel tests can't see each other's changes.</li>
+  <li><strong>API tests:</strong> each login gets its own workspace. With the fixed key, send <code>x-workspace: &lt;unique name&gt;</code> per test, or you share <code>default</code>.</li>
+  <li><strong>Mixing API and UI:</strong> set data up through the API, then check it in the browser. Sign in through the API with an <code>x-workspace</code> header, call <code>POST /api/test/seed</code>, then put the same id in <code>localStorage["users-app-workspace"]</code> (and the key in <code>localStorage["x-api-token"]</code>) before opening <code>/usersPage.html</code>.</li>
+</ul>
+<h3>Opening a state directly</h3>
+<table>
+  <tr><th>URL</th><th>Opens</th></tr>
+  <tr><td><code>/usersPage.html?q=yahoo</code></td><td>The list filtered by a search</td></tr>
+  <tr><td><code>/usersPage.html?new=1</code></td><td>The Add user dialog</td></tr>
+  <tr><td><code>/usersPage.html?edit=4</code></td><td>The Edit dialog for user 4 (an error toast if the user is missing or protected)</td></tr>
+</table>
+<p>The URL is kept up to date as you search and open or close dialogs. It changes a moment after a dialog closes (the browser fires <code>close</code> asynchronously), so assert it with a retrying check: <code>expect(page).toHaveURL(...)</code>, or <code>ExpectedConditions.urlContains</code> in Selenium.</p>
+<h3><code>data-testid</code> reference</h3>
+<table>
+  <tr><th>Where</th><th>Test ids</th></tr>
+  <tr><td>Sign-in page</td><td><code>logo</code>, <code>page-title</code>, <code>theme-toggle</code>, <code>login-form</code>, <code>username-input</code>, <code>password-input</code>, <code>toggle-password</code>, <code>login-submit</code>, <code>login-error</code>, <code>demo-account</code>, <code>use-demo-account</code>, <code>swagger-link</code>, <code>graphql-link</code>, <code>github-link</code></td></tr>
+  <tr><td>Users page header</td><td><code>logo</code>, <code>nav-users</code>, <code>nav-api-docs</code>, <code>nav-graphql</code>, <code>theme-toggle</code>, <code>current-user</code>, <code>current-user-avatar</code>, <code>current-user-name</code>, <code>logout-button</code></td></tr>
+  <tr><td>Users list</td><td><code>page-title</code>, <code>user-count</code>, <code>add-user-button</code>, <code>search-input</code>, <code>refresh-button</code>, <code>reset-data-button</code>, <code>users-table</code>, <code>loading-row</code>, <code>workspace-info</code>, <code>workspace-id</code></td></tr>
+  <tr><td>Each row (<code>user-row</code>)</td><td><code>avatar</code>, <code>user-name</code>, <code>user-email</code>, <code>user-username</code>, <code>edit-user-button</code>, <code>delete-user-button</code>, or <code>protected-badge</code></td></tr>
+  <tr><td>Empty / error states</td><td><code>table-state</code>, <code>table-state-title</code>, <code>table-state-text</code>, <code>table-state-action</code></td></tr>
+  <tr><td>Add / edit dialog</td><td><code>user-dialog</code>, <code>user-form</code>, <code>user-dialog-title</code>, <code>user-dialog-close</code>, <code>user-form-error</code>, <code>user-name-input</code>, <code>user-email-input</code>, <code>user-username-input</code>, <code>user-password-input</code>, <code>password-hint</code>, <code>user-dialog-cancel</code>, <code>user-dialog-save</code></td></tr>
+  <tr><td>Confirm dialog</td><td><code>confirm-dialog</code>, <code>confirm-title</code>, <code>confirm-message</code>, <code>confirm-cancel</code>, <code>confirm-ok</code></td></tr>
+  <tr><td>Toasts</td><td><code>toasts</code> (container), <code>toast-success</code>, <code>toast-error</code></td></tr>
+</table>
 </section>
 
 <!-- ============================================================ -->
 <section id="deploy">
 <h2>Docker &amp; CI</h2>
 <ul>
-  <li><strong>Dockerfile:</strong> <code>node:24</code>, <code>npm ci --omit=dev</code> (so <code>nodemon</code> is not installed), copies the source, exposes 9899, runs <code>node index.js</code>. <code>data/data.json</code> is excluded, so each container starts from the seed.</li>
+  <li><strong>Dockerfile:</strong> <code>node:24</code>, <code>npm ci --omit=dev</code> (so <code>nodemon</code> is not installed), copies the source, exposes 9899, runs <code>node index.js</code>. A <code>HEALTHCHECK</code> calls <code>/api/health</code> using Node's built-in <code>fetch</code>, so no extra tools are needed.</li>
   <li><strong>GitHub Actions</strong> (<code>.github/workflows/docker-publish.yml</code>): on every push to <code>main</code>, builds a multi-arch image (<code>linux/amd64</code>, <code>linux/arm64</code>) and pushes <code>&lt;DOCKER_USERNAME&gt;/users-app-demo:latest</code>. It needs the <code>DOCKER_USERNAME</code> and <code>DOCKER_TOKEN</code> repository secrets. There is no test step.</li>
   <li><strong>Known hosts</strong> listed as Swagger servers in <code>swagger.js</code>: localhost, <code>raspberrypi.local:9899</code>, and a Render deployment. The first server entry is the relative <code>/api</code>, so “Try it out” always calls the server you're viewing.</li>
-  <li>The port is hard-coded (<code>PORT = 9899</code> in <code>index.js</code>); it does not read <code>process.env.PORT</code>.</li>
+  <li><strong>Port:</strong> <code>PORT</code> environment variable, default 9899. In a pipeline, start the app, then poll <code>GET /api/health</code> until it returns 200 before running tests.</li>
 </ul>
 </section>
 
@@ -504,8 +566,8 @@ type Mutation {
 <ul class="issues">
   <li><strong>The fixed API key is in source control.</strong>
     Anyone who can read the repository can call every endpoint with it. That is intended for automation, but the key should not be reused anywhere it matters.</li>
-  <li><strong>Passwords are stored in plain text</strong> in <code>data.json</code>. Fine for a demo; don't put real credentials in it.</li>
-  <li><strong>Login keys don't survive a restart</strong>, and running more than one instance means a key issued by one instance is rejected by the others.</li>
+  <li><strong>Passwords are stored in plain text</strong> in memory. Fine for a demo; don't put real credentials in it.</li>
+  <li><strong>Nothing survives a restart</strong>: login keys and workspaces are in memory. Running more than one instance means each has its own keys and data.</li>
 </ul>
 </section>
 </main>

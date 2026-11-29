@@ -2,6 +2,21 @@
 
 const DEMO_USERNAME = "srinivasaimandi";
 const DEMO_PASSWORD = "$test123#";
+const WORKSPACE_KEY = "users-app-workspace";
+
+// Each browser works on its own copy of the data (a workspace), so parallel
+// test sessions don't affect each other. It is kept across sign-ins, so a
+// user you add can sign in later from the same browser.
+// (getRandomValues, not randomUUID: randomUUID needs HTTPS or localhost.)
+function browserWorkspace() {
+  let workspace = localStorage.getItem(WORKSPACE_KEY);
+  if (!workspace) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    workspace = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem(WORKSPACE_KEY, workspace);
+  }
+  return workspace;
+}
 
 const form = document.getElementById("login-form");
 const usernameInput = document.getElementById("username-id");
@@ -57,7 +72,7 @@ form.addEventListener("submit", async (e) => {
   try {
     const response = await fetch("/api/login", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-workspace": browserWorkspace() },
       body: JSON.stringify({ username, password }),
     });
     const data = await response.json().catch(() => ({}));

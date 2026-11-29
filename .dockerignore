@@ -1,5 +1,5 @@
 node_modules
 npm-debug.log
 
-# The image starts from data/data-backup.json, not your local working copy
+# Written by older versions of the app; data now lives in memory
 data/data.json
