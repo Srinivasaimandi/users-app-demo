@@ -111,6 +111,38 @@ function seedUsers() {
   return seedCopy().users;
 }
 
+// Saved timing settings (delay, chaos) for a workspace; see middleware/timing.js.
+// Reading doesn't create the workspace, so a request for a name that was
+// never used gets no settings rather than a new empty workspace.
+function getTiming(workspaceName) {
+  const workspace = workspaces.get(workspaceName);
+  return (workspace && workspace.timing) || null;
+}
+
+// null turns the settings off
+function setTiming(workspaceName, timing) {
+  openWorkspace(workspaceName).timing = timing;
+}
+
+// One user, without copying the whole workspace (sign-in checks run on every request).
+// Opens the workspace like getData, so a long "remember me" session whose idle
+// workspace was removed gets the seed users back rather than failing.
+function findUser(workspaceName, id) {
+  const user = openWorkspace(workspaceName).data.users.find((u) => u.id === id);
+  return user ? structuredClone(user) : null;
+}
+
+// How long new sign-ins to a workspace last, in seconds (PUT /api/test/session);
+// null means the server's default. Like timing, reading doesn't create the workspace.
+function getSessionTtl(workspaceName) {
+  const workspace = workspaces.get(workspaceName);
+  return (workspace && workspace.sessionTtl) || null;
+}
+
+function setSessionTtl(workspaceName, seconds) {
+  openWorkspace(workspaceName).sessionTtl = seconds;
+}
+
 function workspaceCount() {
   return workspaces.size;
 }
@@ -125,4 +157,9 @@ module.exports = {
   seedUsers,
   workspaceCount,
   maxUserId,
+  getTiming,
+  setTiming,
+  findUser,
+  getSessionTtl,
+  setSessionTtl,
 };

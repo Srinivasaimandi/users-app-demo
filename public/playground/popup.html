@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Popup · Users App</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles/app.css" />
+  <script src="/scripts/theme.js"></script>
+</head>
+<body class="pg-mini">
+  <main data-testid="popup-page">
+    <h1 class="pg-mini-title" data-testid="page-title">Popup window</h1>
+    <p class="hint">Send a message back to the playground, then close this window.</p>
+    <form id="popup-form" data-testid="popup-form">
+      <label class="label" for="popup-message">Message</label>
+      <input class="input" id="popup-message" data-testid="popup-message-input" autocomplete="off" required />
+      <div class="pg-actions">
+        <button type="submit" class="btn btn-primary btn-sm" data-testid="popup-send">Send to the playground</button>
+        <button type="button" class="btn btn-sm" id="popup-close" data-testid="popup-close">Close window</button>
+      </div>
+    </form>
+    <p class="pg-result" id="popup-result" data-testid="popup-result" aria-live="polite"></p>
+  </main>
+  <script>
+    document.getElementById("popup-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = document.getElementById("popup-message").value.trim();
+      const result = document.getElementById("popup-result");
+      if (!window.opener) {
+        result.textContent = "This window wasn't opened by the playground, so there's nobody to send to.";
+        return;
+      }
+      window.opener.postMessage({ type: "pg-popup", text }, window.location.origin);
+      result.textContent = "Sent.";
+    });
+    document.getElementById("popup-close").addEventListener("click", () => window.close());
+  </script>
+</body>
+</html>

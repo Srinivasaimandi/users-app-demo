@@ -9,8 +9,13 @@ const loginRoutes = require('./routes/login');
 const healthRoutes = require('./routes/health');
 const testSupportRoutes = require('./routes/testSupport');
 const optionsRoutes = require('./routes/options');
-const { apiKeyAuth, isValidApiKey } = require('./middleware/auth');
+const accountRoutes = require('./routes/account');
+const mailRoutes = require('./routes/mail');
+const { router: playgroundRoutes } = require('./routes/playground');
+const { apiKeyAuth, requireWriteAccess, checkApiKey, apiKeyOf } = require('./middleware/auth');
+const { statusPage } = require('./utils/pages');
 const { resolveWorkspace, workspaceContext } = require('./middleware/workspace');
+const { timing } = require('./middleware/timing');
 const swaggerUi = require('swagger-ui-express');
 const swaggerSpec = require('./swagger');
 const { ApolloServer, AuthenticationError, UserInputError } = require('apollo-server-express');
@@ -32,6 +37,13 @@ app.get('/users', (req, res) => {
 app.get('/users/:id', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'userDetail.html'));
 });
+// The fake email inbox (password reset links, sign-in codes)
+app.get('/mail', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'mail.html'));
+});
+// Playground pages that need the server: Basic Auth, redirects, status codes.
+// The rest of the playground is static, in public/playground/.
+app.use('/playground', playgroundRoutes);
 // Middleware: Set Content-Type header for all responses
 app.use((req, res, next) => {
     // Don't set JSON content-type for Swagger UI or its assets
@@ -42,12 +54,18 @@ app.use((req, res, next) => {
     next();
 });
 
+// Deliberately slow or failing responses (x-delay / ?delay=, x-chaos / ?chaos=, or the
+// workspace's saved settings) for every API call, REST and GraphQL; not for pages or files
+app.use(['/api', '/graphql'], timing);
+
 // Serve Swagger UI at /api-docs/
 app.use('/api-docs/', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // Public routes
 app.use('/api', healthRoutes);
 app.use('/api', loginRoutes);
+app.use('/api', accountRoutes);
+app.use('/api', mailRoutes);
 app.use('/api', optionsRoutes);
 
 // --- GraphQL Setup ---
@@ -56,29 +74,36 @@ async function startApolloServer() {
         typeDefs, 
         resolvers,
         introspection: true,
-        // Same API key as the REST /api/users routes; get one from POST /api/login
+        // Same API key (or session cookie) as the REST /api/users routes; get one from POST /api/login
         context: ({ req }) => {
-            if (!isValidApiKey(req.header('x-api-key'))) {
-                throw new AuthenticationError('Unauthorized: Invalid API Key');
+            const { session, error: authError } = checkApiKey(apiKeyOf(req));
+            if (authError) {
+                throw new AuthenticationError(authError.message);
             }
             // Same workspace rules as the REST API (x-workspace header, then the key's own)
             const { workspace, error } = resolveWorkspace(req);
             if (error) {
                 throw new UserInputError(error);
             }
-            return { workspace };
+            // Viewers may query but not mutate
+            return { workspace, canWrite: session.access === 'admin' };
         }
     });
     await server.start();
     // Same body size limit as the REST API, so avatars fit
     server.applyMiddleware({ app, path: '/graphql', bodyParserConfig: { limit: '1mb' } });
 
-    // Protected routes (apply apiKeyAuth only here)
-    app.use('/api/users', apiKeyAuth, workspaceContext, userRoutes);
+    // Protected routes (apply apiKeyAuth only here). Viewers can only read users.
+    app.use('/api/users', apiKeyAuth, workspaceContext, requireWriteAccess, userRoutes);
     app.use('/api/test', apiKeyAuth, workspaceContext, testSupportRoutes);
 
-    // Unknown routes get a JSON 404 like the rest of the API
+    // Unknown routes get a JSON 404 like the rest of the API, except pages a
+    // browser asks for (outside /api), which get an HTML 404 page
     app.use((req, res) => {
+        const isApi = /^\/(api|graphql)(\/|$)/.test(req.path);
+        if (!isApi && req.method === 'GET' && req.accepts(['json', 'html']) === 'html') {
+            return res.status(404).type('html').send(statusPage(404, "There's nothing at this address. Check the link, or start again from the sign-in page."));
+        }
         res.status(404).json({ message: `Route ${req.method} ${req.path} not found` });
     });
 

@@ -86,6 +86,21 @@ exports.searchUsers = (req, res) => {
   }
 };
 
+// Whether a username is free; exceptId skips the user being edited
+exports.usernameAvailable = (req, res) => {
+  const { username, exceptId } = req.query;
+  if (typeof username !== "string" || username.trim() === "") {
+    return res.status(400).json({ field: "username", message: "Query parameter username is required" });
+  }
+  if (exceptId !== undefined && (typeof exceptId !== "string" || !/^\d+$/.test(exceptId))) {
+    return res.status(400).json({ field: "exceptId", message: "exceptId must be a user id" });
+  }
+  const skip = exceptId === undefined ? null : Number(exceptId);
+  const name = username.trim();
+  const taken = getData(req.workspace).users.some((user) => user.username === name && user.id !== skip);
+  res.json({ username: name, available: !taken });
+};
+
 exports.getUserCount = (req, res) => {
   try {
     const data = getData(req.workspace);

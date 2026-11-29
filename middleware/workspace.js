@@ -2,7 +2,7 @@
  * @author: srinivasaimandi
  */
 
-const { workspaceForKey } = require("./auth");
+const { workspaceForKey, apiKeyOf } = require("./auth");
 const { DEFAULT_WORKSPACE, isValidWorkspaceName } = require("../utils/dataUtils");
 
 const INVALID_WORKSPACE_MESSAGE =
@@ -11,7 +11,7 @@ const INVALID_WORKSPACE_MESSAGE =
 /**
  * Which workspace (copy of the users) a request works on:
  *   1. the x-workspace header, if sent;
- *   2. otherwise the workspace the login key was issued for;
+ *   2. otherwise the workspace the login key (header or session cookie) was issued for;
  *   3. otherwise (the fixed automation key) the shared "default" workspace.
  * Returns { workspace } or { error }.
  */
@@ -22,7 +22,7 @@ function resolveWorkspace(req) {
             ? { workspace: requested }
             : { error: INVALID_WORKSPACE_MESSAGE };
     }
-    return { workspace: workspaceForKey(req.header("x-api-key")) || DEFAULT_WORKSPACE };
+    return { workspace: workspaceForKey(apiKeyOf(req)) || DEFAULT_WORKSPACE };
 }
 
 // Sets req.workspace for the routes after it; use after apiKeyAuth

@@ -1,9 +1,9 @@
 // User detail page (/users/:id): everything about one user, with Edit
-// (opens the dialog on the users page) and Delete.
-(() => {
-  if (!window.App.initPage()) return;
+// (opens the dialog on the users page) and Delete. Viewers get neither.
+(async () => {
+  if (!(await window.App.initPage())) return;
   const { $, api, toast, confirmAction, isProtected, isHidden, hueOf, initialsOf } = window.App;
-  const { ROLES, STATUSES, SKILLS, labelOf } = window.UserOptions;
+  const { ROLES, STATUSES, SKILLS, ACCESS_LEVELS, labelOf } = window.UserOptions;
 
   // /users/12 -> "12"
   const id = decodeURIComponent(window.location.pathname.split("/").filter(Boolean).pop() || "");
@@ -49,7 +49,8 @@
   async function countryName(code) {
     if (!code) return null;
     try {
-      const response = await fetch(`/api/countries?q=${encodeURIComponent(code)}`);
+      const response = await fetch(`/api/countries?q=${encodeURIComponent(code)}`, { headers: window.App.headers() });
+      if (!response.ok) return code;
       const list = await response.json();
       const match = list.find((c) => c.code === code);
       return match ? match.name : code;
@@ -74,7 +75,7 @@
     $("detail-email").textContent = user.email;
 
     const locked = isProtected(user);
-    $("detail-actions").hidden = locked;
+    $("detail-actions").hidden = locked || !window.App.canEdit();
     $("detail-protected").hidden = !locked;
     $("detail-edit").href = `/usersPage.html?edit=${user.id}`;
 
@@ -83,6 +84,12 @@
     const status = $("detail-status");
     status.dataset.status = user.status || "active";
     status.textContent = labelOf(STATUSES, user.status || "active");
+    const access = $("detail-access");
+    access.dataset.value = user.access || "viewer";
+    setText(access, labelOf(ACCESS_LEVELS, user.access || "viewer"));
+    const twoFactor = $("detail-two-factor");
+    twoFactor.dataset.value = String(user.twoFactor === true);
+    setText(twoFactor, user.twoFactor === true ? "On" : "Off");
 
     const role = $("detail-role");
     setText(role, user.role ? labelOf(ROLES, user.role) : null);
@@ -146,12 +153,15 @@
       confirmLabel: "Delete user",
     });
     if (!ok) return;
+    const button = $("detail-delete");
+    window.App.setBusy(button, true);
     try {
       await api(`/api/users/${user.id}`, { method: "DELETE" });
       window.App.flash(`Deleted ${user.name}`);
       window.location.href = backLink.href;
     } catch (error) {
       if (!window.App.isLeaving()) toast(error.message, "error");
+      window.App.setBusy(button, false);
     }
   });
 
