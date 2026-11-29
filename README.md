@@ -20,15 +20,19 @@ This repository contains demo users app developed to server the automation purpo
 
 ## 🔑 Authentication
 - Get an API key from `POST /api/login` with a username and password, then send it in the `x-api-key` header.
-- The key is required for every `/api/users` endpoint **and for GraphQL** at `/graphql`. In the GraphQL explorer, add it under *Headers*.
-- Login keys expire after 24 hours and are cleared when the server restarts. `POST /api/logout` revokes a key straight away.
+- The key is required for every `/api/users` and `/api/test` endpoint **and for GraphQL** at `/graphql`. In the GraphQL explorer, add it under *Headers*.
+- `POST /api/login` returns `{apiKey, workspace}`. Login keys expire after 24 hours and are cleared when the server restarts. `POST /api/logout` revokes a key straight away.
 - Passwords can be set but are never returned by the REST API or GraphQL.
 
 ## 🗂️ Data
-- The users live in `data/data.json`, which the app creates from `data/data-backup.json` on startup if it is missing.
-- `data/data.json` is not tracked in git, so adding, editing or deleting users does not change your working tree.
-- `PUT /api/users/reset-data` (or the *Reset data* button in the UI) restores the backup.
+- Users live in memory, in **workspaces**: private copies of the users created from `data/data-backup.json`. Nothing is written to disk, and a restart brings everything back to the seed users.
+- Each login gets its own workspace, and so does each browser. Send an `x-workspace` header to choose one by name; with the fixed automation key and no header you share the `default` workspace.
+- `POST /api/test/reset`, `POST /api/test/seed` and `GET /api/test/workspace` set up test data for your workspace. `PUT /api/users/reset-data` and the *Reset data* button also reset only your workspace.
 - The `admin` (id 0) and `srinivasaimandi` (id 3) users cannot be edited or deleted.
+
+## 🤖 Automating
+- Every element a test needs has a stable `data-testid`; the list is in the developer guide (`docs/index.html`, *Automating the app*).
+- `GET /api/health` returns 200 once the server is ready. Set `PORT` to run on another port.
 
 
 

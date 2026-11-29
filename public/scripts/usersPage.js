@@ -6,6 +6,8 @@
   const HIDDEN_USER_IDS = [0];
   const TOKEN_KEY = "x-api-token";
   const USERNAME_KEY = "users-app-username";
+  // Set by the sign-in page; the server also remembers it for the login key
+  const WORKSPACE_KEY = "users-app-workspace";
   // Same rule as utils/userValidation.js
   const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
@@ -62,10 +64,11 @@
   }
 
   async function api(path, options = {}) {
-    const response = await fetch(path, {
-      ...options,
-      headers: { "Content-Type": "application/json", "x-api-key": token },
-    });
+    const headers = { "Content-Type": "application/json", "x-api-key": token };
+    const workspace = localStorage.getItem(WORKSPACE_KEY);
+    if (workspace) headers["x-workspace"] = workspace;
+    const response = await fetch(path, { ...options, headers });
+    showWorkspace(response.headers.get("x-workspace"));
     if (response.status === 401) {
       goToLogin();
       throw new Error("Your session has expired.");
@@ -79,6 +82,29 @@
   }
 
   // ---------- Helpers ----------
+
+  function showWorkspace(workspace) {
+    if (!workspace) return;
+    $("workspace-id").textContent = workspace;
+    document.querySelector('[data-testid="workspace-info"]').hidden = false;
+  }
+
+  // Page state lives in the URL (?q=, ?new=1, ?edit=<id>) so tests and
+  // bookmarks can open it directly. null removes a parameter.
+  function updateUrl(changes) {
+    const url = new URL(window.location.href);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null || value === "") url.searchParams.delete(key);
+      else url.searchParams.set(key, value);
+    }
+    window.history.replaceState(null, "", url);
+  }
+
+  function setSearch(value) {
+    el.search.value = value;
+    updateUrl({ q: value.trim() || null });
+    render();
+  }
 
   // "Jane Smith" -> "JS", "srinivasaimandi" -> "SR"
   function initialsOf(name) {
@@ -98,6 +124,7 @@
   function avatar(name, seed, extraClass = "") {
     const span = document.createElement("span");
     span.className = `avatar ${extraClass}`.trim();
+    span.dataset.testid = "avatar";
     span.setAttribute("aria-hidden", "true");
     span.textContent = initialsOf(name);
     span.style.setProperty("--hue", hueOf(seed));
@@ -125,6 +152,7 @@
   function toast(message, kind = "success") {
     const item = document.createElement("div");
     item.className = kind === "error" ? "toast is-error" : "toast";
+    item.dataset.testid = kind === "error" ? "toast-error" : "toast-success";
     item.setAttribute("role", "status");
     const text = document.createElement("span");
     text.textContent = message;
@@ -141,7 +169,9 @@
   // User data is only ever set with textContent, never innerHTML
   function buildRow(user) {
     const tr = document.createElement("tr");
+    tr.dataset.testid = "user-row";
     tr.dataset.userId = user.id;
+    tr.dataset.username = user.username;
 
     const userCell = document.createElement("td");
     const wrap = document.createElement("div");
@@ -150,9 +180,11 @@
     textWrap.className = "user-text";
     const name = document.createElement("div");
     name.className = "user-name";
+    name.dataset.testid = "user-name";
     name.textContent = user.name;
     const email = document.createElement("div");
     email.className = "user-email";
+    email.dataset.testid = "user-email";
     email.textContent = user.email;
     textWrap.append(name, email);
     wrap.append(avatar(user.name, user.username || user.name), textWrap);
@@ -162,6 +194,7 @@
     usernameCell.className = "col-username";
     const username = document.createElement("span");
     username.className = "username";
+    username.dataset.testid = "user-username";
     username.textContent = user.username;
     usernameCell.appendChild(username);
 
@@ -170,6 +203,7 @@
     if (isProtected(user)) {
       const badge = document.createElement("span");
       badge.className = "badge";
+      badge.dataset.testid = "protected-badge";
       badge.title = "This user can't be edited or deleted";
       badge.setAttribute("aria-label", "Protected");
       const badgeText = document.createElement("span");
@@ -182,6 +216,7 @@
       editBtn.type = "button";
       editBtn.className = "row-btn edit-btn";
       editBtn.dataset.action = "edit";
+      editBtn.dataset.testid = "edit-user-button";
       editBtn.setAttribute("aria-label", `Edit ${user.name}`);
       editBtn.title = "Edit";
       editBtn.appendChild(icon("fas fa-pen"));
@@ -190,6 +225,7 @@
       deleteBtn.type = "button";
       deleteBtn.className = "row-btn is-danger delete-btn";
       deleteBtn.dataset.action = "delete";
+      deleteBtn.dataset.testid = "delete-user-button";
       deleteBtn.setAttribute("aria-label", `Delete ${user.name}`);
       deleteBtn.title = "Delete";
       deleteBtn.appendChild(icon("fas fa-trash-can"));
@@ -204,6 +240,7 @@
   function skeletonRow() {
     const tr = document.createElement("tr");
     tr.className = "skeleton-row";
+    tr.dataset.testid = "loading-row";
     tr.innerHTML = `
       <td><div class="user"><span class="skeleton skeleton-circle"></span>
         <div style="display:grid;gap:8px"><span class="skeleton" style="width:140px"></span><span class="skeleton" style="width:190px"></span></div></div></td>
@@ -267,8 +304,7 @@
   }
 
   function clearSearch() {
-    el.search.value = "";
-    render();
+    setSearch("");
     el.search.focus();
   }
 
@@ -321,6 +357,30 @@
     }
     el.userDialog.showModal();
     el.fields.name.focus();
+    updateUrl(user ? { edit: user.id, new: null } : { new: "1", edit: null });
+  }
+
+  el.userDialog.addEventListener("close", () => updateUrl({ new: null, edit: null }));
+
+  // Opens the dialog the URL asks for (?new=1 or ?edit=<id>) once users are loaded
+  function openDialogFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("new")) {
+      openUserDialog();
+      return;
+    }
+    const editId = params.get("edit");
+    if (editId === null) return;
+    const user = users.find((u) => String(u.id) === editId && !HIDDEN_USER_IDS.includes(Number(u.id)));
+    if (!user) {
+      toast(`User ${editId} not found`, "error");
+      updateUrl({ edit: null });
+    } else if (isProtected(user)) {
+      toast(`${user.name} can't be edited`, "error");
+      updateUrl({ edit: null });
+    } else {
+      openUserDialog(user);
+    }
   }
 
   el.userForm.addEventListener("submit", async (e) => {
@@ -405,7 +465,7 @@
     if (!ok) return;
     try {
       await api("/api/users/reset-data", { method: "PUT" });
-      el.search.value = "";
+      setSearch("");
       await load();
       if (!loadError) toast("Data reset to the sample users");
     } catch (error) {
@@ -426,7 +486,7 @@
   $("add-btn").addEventListener("click", () => openUserDialog());
   $("reset-btn").addEventListener("click", resetData);
   el.refresh.addEventListener("click", load);
-  el.search.addEventListener("input", render);
+  el.search.addEventListener("input", () => setSearch(el.search.value));
 
   // Close buttons, and clicks on the dimmed backdrop
   document.querySelectorAll("dialog").forEach((dialog) => {
@@ -464,10 +524,15 @@
   // Who is signed in (saved by the login page)
   const me = localStorage.getItem(USERNAME_KEY);
   if (me) {
-    $("me-avatar").replaceWith(avatar(me, me, "avatar-sm"));
+    const meAvatar = avatar(me, me, "avatar-sm");
+    meAvatar.dataset.testid = "current-user-avatar";
+    $("me-avatar").replaceWith(meAvatar);
     $("me-name").textContent = me;
     $("me").hidden = false;
   }
 
-  load();
+  el.search.value = new URLSearchParams(window.location.search).get("q") || "";
+  load().then(() => {
+    if (!loadError && !leaving) openDialogFromUrl();
+  });
 })();

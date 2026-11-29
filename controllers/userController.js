@@ -15,7 +15,7 @@ const {
 
 exports.getAllUsers = (req, res) => {
   try {
-    const data = getData();
+    const data = getData(req.workspace);
     if (data.users && data.users.length > 0) {
       res.status(200).json(data.users.map(User.toPublic));
     } else {
@@ -31,7 +31,7 @@ exports.getAllUsers = (req, res) => {
 
 exports.searchUsers = (req, res) => {
   try {
-    const data = getData();
+    const data = getData(req.workspace);
     const { name, email } = req.query;
     // ?name=a&name=b arrives as an array; only a single value is supported
     for (const [param, value] of Object.entries({ name, email })) {
@@ -69,7 +69,7 @@ exports.searchUsers = (req, res) => {
 
 exports.getUserCount = (req, res) => {
   try {
-    const data = getData();
+    const data = getData(req.workspace);
     res.status(200).json({ count: data.users.length });
   } catch (error) {
     res
@@ -80,7 +80,7 @@ exports.getUserCount = (req, res) => {
 
 exports.getUserById = (req, res) => {
   try {
-    const data = getData();
+    const data = getData(req.workspace);
     const userId = parseUserId(req.params.id);
     const user = data.users.find((user) => user.id === userId);
 
@@ -97,7 +97,7 @@ exports.getUserById = (req, res) => {
 };
 
 exports.createUser = (req, res) => {
-  const data = getData();
+  const data = getData(req.workspace);
   const newUserData = pickUserUpdates(req.body);
   const newUser = new User({
     id: nextUserId(data),
@@ -111,12 +111,12 @@ exports.createUser = (req, res) => {
     return res.status(400).json({ message: error });
   }
   data.users.push(newUser);
-  saveData(data);
+  saveData(req.workspace, data);
   return res.status(201).json(User.toPublic(newUser));
 };
 
 exports.bulkAddUsers = (req, res) => {
-  const data = getData();
+  const data = getData(req.workspace);
   const newUsersData = req.body;
   if (!Array.isArray(newUsersData)) {
     return res
@@ -142,12 +142,12 @@ exports.bulkAddUsers = (req, res) => {
     data.users.push(user);
     newUsers.push(user);
   }
-  saveData(data);
+  saveData(req.workspace, data);
   res.status(201).json(newUsers.map(User.toPublic));
 };
 
 exports.updateUser = (req, res) => {
-  const data = getData();
+  const data = getData(req.workspace);
   const userId = parseUserId(req.params.id);
   const userIndex = data.users.findIndex((user) => user.id === userId);
 
@@ -166,12 +166,12 @@ exports.updateUser = (req, res) => {
   }
   const updatedUser = { ...data.users[userIndex], ...updates };
   data.users[userIndex] = updatedUser;
-  saveData(data);
+  saveData(req.workspace, data);
   res.status(200).json(User.toPublic(updatedUser));
 };
 
 exports.deleteUser = (req, res) => {
-  const data = getData();
+  const data = getData(req.workspace);
   const userId = parseUserId(req.params.id);
   const userIndex = data.users.findIndex((user) => user.id === userId);
 
@@ -183,15 +183,15 @@ exports.deleteUser = (req, res) => {
     return res.status(404).json({ message: "User not found" });
   } else {
     data.users.splice(userIndex, 1);
-    saveData(data);
+    saveData(req.workspace, data);
     return res.status(204).send();
   }
 };
 
 exports.resetData = (req, res) => {
   try {
-    resetData();
-    res.status(200).json({ message: "Data has been reset from backup." });
+    resetData(req.workspace);
+    res.status(200).json({ message: "Data has been reset from backup.", workspace: req.workspace });
   } catch (error) {
     res
       .status(500)

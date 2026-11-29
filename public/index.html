@@ -16,51 +16,51 @@
 
 <body class="auth-page">
   <div class="auth-corner">
-    <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false">
+    <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle data-testid="theme-toggle" aria-label="Switch to dark theme" aria-pressed="false">
       <i class="fas fa-moon" aria-hidden="true"></i>
     </button>
   </div>
 
   <main class="auth">
-    <a class="logo" href="/">
+    <a class="logo" href="/" data-testid="logo">
       <span class="logo-mark" aria-hidden="true"><i class="fas fa-user"></i></span>
       <span>Users App</span>
     </a>
 
-    <h1 class="auth-title">Sign in</h1>
+    <h1 class="auth-title" data-testid="page-title">Sign in</h1>
     <p class="auth-sub">Manage users and explore the demo API.</p>
 
-    <div class="alert" id="login-error" role="alert" hidden></div>
+    <div class="alert" id="login-error" data-testid="login-error" role="alert" hidden></div>
 
-    <form id="login-form" novalidate>
+    <form id="login-form" data-testid="login-form" novalidate>
       <div class="field">
         <label class="label" for="username-id">Username</label>
-        <input type="text" id="username-id" name="username" class="input" autocomplete="username" autocapitalize="off" spellcheck="false" required />
+        <input type="text" id="username-id" data-testid="username-input" name="username" class="input" autocomplete="username" autocapitalize="off" spellcheck="false" required />
       </div>
       <div class="field">
         <label class="label" for="password-id">Password</label>
         <div class="input-wrap">
-          <input type="password" id="password-id" name="password" class="input" autocomplete="current-password" required />
-          <button type="button" class="input-action" id="toggle-password" aria-label="Show password" aria-pressed="false">
+          <input type="password" id="password-id" data-testid="password-input" name="password" class="input" autocomplete="current-password" required />
+          <button type="button" class="input-action" id="toggle-password" data-testid="toggle-password" aria-label="Show password" aria-pressed="false">
             <i class="fas fa-eye" aria-hidden="true"></i>
           </button>
         </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-block" id="login-btn">Sign in</button>
+      <button type="submit" class="btn btn-primary btn-block" id="login-btn" data-testid="login-submit">Sign in</button>
     </form>
 
-    <div class="demo" id="login-credentials">
+    <div class="demo" id="login-credentials" data-testid="demo-account">
       <div>
         <div class="demo-title">Demo account</div>
         <div class="demo-creds">srinivasaimandi <span>/</span> $test123#</div>
       </div>
-      <button type="button" class="btn btn-sm" id="use-demo">Use</button>
+      <button type="button" class="btn btn-sm" id="use-demo" data-testid="use-demo-account">Use</button>
     </div>
 
     <nav class="auth-links" aria-label="Resources">
-      <a id="swagger-link" href="/api-docs/" target="_blank">API docs <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
-      <a id="graphql-link" href="/graphql" target="_blank">GraphQL <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
-      <a href="https://github.com/Srinivasaimandi/users-app-demo">GitHub <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+      <a id="swagger-link" data-testid="swagger-link" href="/api-docs/" target="_blank">API docs <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+      <a id="graphql-link" data-testid="graphql-link" href="/graphql" target="_blank">GraphQL <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+      <a href="https://github.com/Srinivasaimandi/users-app-demo" data-testid="github-link">GitHub <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
     </nav>
   </main>
 
