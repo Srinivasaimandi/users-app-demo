@@ -29,9 +29,12 @@ This repository contains demo users app developed to server the automation purpo
 - Each login gets its own workspace, and so does each browser. Send an `x-workspace` header to choose one by name; with the fixed automation key and no header you share the `default` workspace.
 - `POST /api/test/reset`, `POST /api/test/seed` and `GET /api/test/workspace` set up test data for your workspace. `PUT /api/users/reset-data` and the *Reset data* button also reset only your workspace.
 - The `admin` (id 0) and `srinivasaimandi` (id 3) users cannot be edited or deleted.
+- Besides name, email, username and password, a user has optional profile fields: `role`, `country`, `status`, `skills`, `dateOfBirth`, `experience`, `bio` and `avatar` (an image as a data URL). `GET /api/options` and `GET /api/countries` list the allowed values. Validation errors come back as `{message, field}`.
 
 ## 🤖 Automating
 - Every element a test needs has a stable `data-testid`; the list is in the developer guide (`docs/index.html`, *Automating the app*).
+- The Add/Edit user form has one of each kind of control: a native dropdown, a searchable custom dropdown, radios, checkboxes, a date picker, a slider, a textarea with a character counter and a file upload with drag and drop. The guide shows how to drive each one in Playwright and Selenium.
+- Forms are validated in the browser (errors under each field) and again on the server (error banner at the top).
 - `GET /api/health` returns 200 once the server is ready. Set `PORT` to run on another port.
 
 

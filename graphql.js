@@ -12,6 +12,21 @@ const {
   nextUserId,
 } = require("./utils/userValidation");
 
+const User = require("./models/User");
+
+// Profile fields are optional; see GET /api/options for the allowed values.
+// In updateUser, null clears role, country, dateOfBirth and avatar.
+const PROFILE_ARGS = `
+    role: String
+    country: String
+    status: String
+    skills: [String!]
+    dateOfBirth: String
+    experience: Int
+    bio: String
+    avatar: String
+`;
+
 const typeDefs = gql`
   # Passwords can be set (createUser, updateUser) but are never returned
   type User {
@@ -19,6 +34,18 @@ const typeDefs = gql`
     name: String!
     email: String!
     username: String!
+    role: String
+    "ISO 3166-1 alpha-2 code, e.g. IN"
+    country: String
+    status: String!
+    skills: [String!]!
+    "YYYY-MM-DD"
+    dateOfBirth: String
+    "Years of experience, 0 to 40"
+    experience: Int!
+    bio: String!
+    "Image as a base64 data URL"
+    avatar: String
   }
 
   type Query {
@@ -34,6 +61,7 @@ const typeDefs = gql`
       email: String!
       username: String!
       password: String!
+      ${PROFILE_ARGS}
     ): User!
     bulkAddUsers(users: [NewUserInput!]!): [User!]!
     updateUser(
@@ -42,6 +70,7 @@ const typeDefs = gql`
       email: String
       username: String
       password: String
+      ${PROFILE_ARGS}
     ): User
     deleteUser(id: Int!): Boolean!
     resetData: Boolean!
@@ -52,6 +81,7 @@ const typeDefs = gql`
     email: String!
     username: String!
     password: String!
+    ${PROFILE_ARGS}
   }
 `;
 
@@ -86,15 +116,12 @@ const resolvers = {
     },
   },
   Mutation: {
-    createUser: (_, { name, email, username, password }, { workspace }) => {
+    createUser: (_, args, { workspace }) => {
       const data = getData(workspace);
-      const newUser = {
-        id: nextUserId(data),
-        ...pickUserUpdates({ name, email, username, password }),
-      };
+      const newUser = new User({ ...pickUserUpdates(args), id: nextUserId(data) });
       const error = validateNewUser(data.users, newUser);
       if (error) {
-        throw new UserInputError(error);
+        throw new UserInputError(error.message, { field: error.field });
       }
       data.users.push(newUser);
       saveData(workspace, data);
@@ -104,7 +131,7 @@ const resolvers = {
       const data = getData(workspace);
       const addedUsers = [];
       newUsers.forEach((userData) => {
-        const newUser = { id: nextUserId(data), ...pickUserUpdates(userData) };
+        const newUser = new User({ ...pickUserUpdates(userData), id: nextUserId(data) });
         // Invalid users and duplicates are skipped; the rest are added.
         if (validateNewUser(data.users, newUser)) {
           return;
@@ -125,7 +152,7 @@ const resolvers = {
       const updates = pickUserUpdates(args);
       const error = validateUserUpdate(data.users, id, updates);
       if (error) {
-        throw new UserInputError(error);
+        throw new UserInputError(error.message, { field: error.field });
       }
       data.users[userIndex] = { ...data.users[userIndex], ...updates };
       saveData(workspace, data);

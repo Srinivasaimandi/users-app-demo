@@ -99,16 +99,10 @@ exports.getUserById = (req, res) => {
 exports.createUser = (req, res) => {
   const data = getData(req.workspace);
   const newUserData = pickUserUpdates(req.body);
-  const newUser = new User({
-    id: nextUserId(data),
-    name: newUserData.name,
-    email: newUserData.email,
-    username: newUserData.username,
-    password: newUserData.password,
-  });
+  const newUser = new User({ ...newUserData, id: nextUserId(data) });
   const error = validateNewUser(data.users, newUser);
   if (error) {
-    return res.status(400).json({ message: error });
+    return res.status(400).json(error);
   }
   data.users.push(newUser);
   saveData(req.workspace, data);
@@ -126,18 +120,12 @@ exports.bulkAddUsers = (req, res) => {
   const newUsers = [];
   for (const userData of newUsersData) {
     const fields = pickUserUpdates(userData);
-    const user = new User({
-      id: nextUserId(data),
-      name: fields.name,
-      email: fields.email,
-      username: fields.username,
-      password: fields.password,
-    });
+    const user = new User({ ...fields, id: nextUserId(data) });
     // Users already pushed in this batch count as existing, so duplicates
     // within the batch are rejected too. Nothing is saved unless all pass.
     const error = validateNewUser(data.users, user);
     if (error) {
-      return res.status(400).json({ message: error });
+      return res.status(400).json(error);
     }
     data.users.push(user);
     newUsers.push(user);
@@ -162,7 +150,7 @@ exports.updateUser = (req, res) => {
   const updates = pickUserUpdates(req.body);
   const error = validateUserUpdate(data.users, userId, updates);
   if (error) {
-    return res.status(400).json({ message: error });
+    return res.status(400).json(error);
   }
   const updatedUser = { ...data.users[userIndex], ...updates };
   data.users[userIndex] = updatedUser;

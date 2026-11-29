@@ -29,26 +29,20 @@ router.get('/', userController.getAllUsers);
  *       content:
  *         application/json:
  *           schema:
- *             type: object
- *             required:
- *               - name
- *               - email
- *               - username
- *               - password
- *             properties:
- *               name:
- *                 type: string
- *               email:
- *                 type: string
- *               username:
- *                 type: string
- *               password:
- *                 type: string
+ *             $ref: '#/components/schemas/NewUser'
  *     responses:
  *       201:
  *         description: User created (the password is not included in the response)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/User'
  *       400:
- *         description: Missing field, invalid email, or duplicate email/username (emails compare case-insensitively)
+ *         description: Missing field, invalid email or profile field, or duplicate email/username (emails compare case-insensitively)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationError'
  */
 router.post('/', userController.createUser);
 
@@ -135,26 +129,16 @@ router.put('/reset-data', userController.resetData);
  *           schema:
  *             type: array
  *             items:
- *               type: object
- *               required:
- *                 - name
- *                 - email
- *                 - username
- *                 - password
- *               properties:
- *                 name:
- *                   type: string
- *                 email:
- *                   type: string
- *                 username:
- *                   type: string
- *                 password:
- *                   type: string
+ *               $ref: '#/components/schemas/NewUser'
  *     responses:
  *       201:
  *         description: Users created (passwords are not included in the response)
  *       400:
  *         description: Body is not an array, or a user is invalid or a duplicate. Nothing is saved if any user fails.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationError'
  */
 router.post('/bulk', userController.bulkAddUsers);
 
@@ -197,21 +181,16 @@ router.get('/:id', userController.getUserById);
  *       content:
  *         application/json:
  *           schema:
- *             type: object
- *             properties:
- *               name:
- *                 type: string
- *               email:
- *                 type: string
- *               username:
- *                 type: string
- *               password:
- *                 type: string
+ *             $ref: '#/components/schemas/UserUpdate'
  *     responses:
  *       200:
  *         description: User updated (the password is not included in the response)
  *       400:
- *         description: Empty field, invalid email, or email/username already used by another user
+ *         description: Empty field, invalid email or profile field, or email/username already used by another user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationError'
  *       403:
  *         description: User is protected from editing (admin, id 0, and srinivasaimandi, id 3)
  *       404:

@@ -3,6 +3,53 @@
  */
 
 const swaggerJSDoc = require("swagger-jsdoc");
+const { ROLES, STATUSES, SKILLS, LIMITS, valuesOf } = require("./public/scripts/userOptions");
+
+// Profile fields: optional on create; any not given get their default
+const profileProperties = {
+  role: { type: "string", nullable: true, enum: [...valuesOf(ROLES), null], description: "Default null" },
+  country: {
+    type: "string",
+    nullable: true,
+    example: "IN",
+    description: "ISO 3166-1 alpha-2 code from GET /countries. Default null",
+  },
+  status: { type: "string", enum: valuesOf(STATUSES), default: "active" },
+  skills: {
+    type: "array",
+    items: { type: "string", enum: valuesOf(SKILLS) },
+    default: [],
+    description: "Duplicates are dropped",
+  },
+  dateOfBirth: {
+    type: "string",
+    format: "date",
+    nullable: true,
+    example: "1994-06-15",
+    description: `YYYY-MM-DD; the user must be ${LIMITS.minAge} to ${LIMITS.maxAge} years old. Default null`,
+  },
+  experience: {
+    type: "integer",
+    minimum: LIMITS.experienceMin,
+    maximum: LIMITS.experienceMax,
+    default: 0,
+    description: "Years of experience",
+  },
+  bio: { type: "string", maxLength: LIMITS.bioMaxLength, default: "" },
+  avatar: {
+    type: "string",
+    nullable: true,
+    example: "data:image/png;base64,iVBORw0KGgo...",
+    description: `A PNG, JPEG, GIF or WebP image as a base64 data URL, at most ${LIMITS.avatarMaxBytes / 1024} KB. Default null`,
+  },
+};
+
+const accountProperties = {
+  name: { type: "string" },
+  email: { type: "string", format: "email" },
+  username: { type: "string" },
+  password: { type: "string", format: "password" },
+};
 
 const options = {
   definition: {
@@ -48,6 +95,29 @@ const options = {
           description:
             "Optional. Which workspace (copy of the users) to use: 1-64 letters, digits, '-' or '_'. " +
             "Defaults to the login key's own workspace, or 'default' for the fixed automation key.",
+        },
+      },
+      schemas: {
+        NewUser: {
+          type: "object",
+          required: ["name", "email", "username", "password"],
+          properties: { ...accountProperties, ...profileProperties },
+        },
+        UserUpdate: {
+          type: "object",
+          description: "Send only the fields to change. null clears role, country, dateOfBirth and avatar.",
+          properties: { ...accountProperties, ...profileProperties },
+        },
+        User: {
+          type: "object",
+          properties: { id: { type: "integer" }, ...accountProperties, ...profileProperties },
+        },
+        ValidationError: {
+          type: "object",
+          properties: {
+            message: { type: "string", example: "Experience must be a whole number of years from 0 to 40" },
+            field: { type: "string", nullable: true, example: "experience", description: "The field at fault" },
+          },
         },
       },
       parameters: {

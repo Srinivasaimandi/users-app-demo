@@ -34,6 +34,10 @@
       email: $("user-email"),
       username: $("user-username"),
       password: $("user-password"),
+      role: $("user-role"),
+      dateOfBirth: $("user-dob"),
+      experience: $("user-experience"),
+      bio: $("user-bio"),
     },
     confirmDialog: $("confirm-dialog"),
     confirmTitle: $("confirm-title"),
@@ -75,7 +79,10 @@
     }
     if (!response.ok) {
       const data = await response.json().catch(() => null);
-      throw new Error((data && data.message) || `Request failed (${response.status})`);
+      const error = new Error((data && data.message) || `Request failed (${response.status})`);
+      // Validation errors name the field at fault
+      error.field = data && data.field;
+      throw error;
     }
     const text = await response.text();
     return text ? JSON.parse(text) : null;
@@ -121,7 +128,16 @@
     return hue;
   }
 
-  function avatar(name, seed, extraClass = "") {
+  // The uploaded picture if there is one, otherwise coloured initials
+  function avatar(name, seed, extraClass = "", image = null) {
+    if (image) {
+      const img = document.createElement("img");
+      img.className = `avatar ${extraClass}`.trim();
+      img.dataset.testid = "avatar";
+      img.alt = "";
+      img.src = image;
+      return img;
+    }
     const span = document.createElement("span");
     span.className = `avatar ${extraClass}`.trim();
     span.dataset.testid = "avatar";
@@ -187,8 +203,21 @@
     email.dataset.testid = "user-email";
     email.textContent = user.email;
     textWrap.append(name, email);
-    wrap.append(avatar(user.name, user.username || user.name), textWrap);
+    wrap.append(avatar(user.name, user.username || user.name, "", user.avatar), textWrap);
     userCell.appendChild(wrap);
+
+    const roleCell = document.createElement("td");
+    roleCell.className = "col-role";
+    const role = document.createElement("span");
+    role.className = user.role ? "role" : "role is-empty";
+    role.dataset.testid = "user-role";
+    role.textContent = user.role ? window.UserOptions.labelOf(window.UserOptions.ROLES, user.role) : "No role";
+    const status = document.createElement("span");
+    status.className = "status";
+    status.dataset.testid = "user-status";
+    status.dataset.status = user.status || "active";
+    status.textContent = window.UserOptions.labelOf(window.UserOptions.STATUSES, user.status || "active");
+    roleCell.append(role, status);
 
     const usernameCell = document.createElement("td");
     usernameCell.className = "col-username";
@@ -233,7 +262,7 @@
       actionsCell.append(editBtn, deleteBtn);
     }
 
-    tr.append(userCell, usernameCell, actionsCell);
+    tr.append(userCell, roleCell, usernameCell, actionsCell);
     return tr;
   }
 
@@ -244,6 +273,7 @@
     tr.innerHTML = `
       <td><div class="user"><span class="skeleton skeleton-circle"></span>
         <div style="display:grid;gap:8px"><span class="skeleton" style="width:140px"></span><span class="skeleton" style="width:190px"></span></div></div></td>
+      <td class="col-role"><span class="skeleton" style="width:80px"></span></td>
       <td class="col-username"><span class="skeleton" style="width:100px"></span></td>
       <td class="col-actions"></td>`;
     return tr;
@@ -327,40 +357,502 @@
   }
 
   // ---------- Add / edit dialog ----------
+  //
+  // Every kind of form control, each needing a different automation API:
+  // text inputs, a native <select> (role), a searchable custom dropdown
+  // (country), radios (status), checkboxes (skills), a date picker, a slider
+  // (experience), a textarea with a counter (bio) and a file upload with
+  // drag and drop (avatar).
+
+  const { ROLES, STATUSES, SKILLS, LIMITS, PROFILE_DEFAULTS } = window.UserOptions;
+  const AVATAR_HINT = "PNG, JPEG, GIF or WebP, up to 2 MB";
+  // Pictures bigger than this (or than the server's limit) are shrunk before sending
+  const AVATAR_SIZE = 256;
 
   let editingUser = null;
 
+  // Builds the role options, status radios and skill checkboxes from userOptions.js
+  function buildChoices() {
+    for (const role of ROLES) el.fields.role.add(new Option(role.label, role.value));
+
+    const choice = (type, name, item, testid) => {
+      const label = document.createElement("label");
+      label.className = "choice";
+      const input = document.createElement("input");
+      input.type = type;
+      input.name = name;
+      input.value = item.value;
+      input.dataset.testid = testid;
+      const text = document.createElement("span");
+      text.textContent = item.label;
+      label.append(input, text);
+      return label;
+    };
+    $("status-choices").append(...STATUSES.map((s) => choice("radio", "status", s, `user-status-${s.value}`)));
+    $("skill-choices").append(...SKILLS.map((s) => choice("checkbox", "skills", s, `user-skill-${s.value}`)));
+  }
+  buildChoices();
+
+  const statusInputs = () => [...el.userForm.querySelectorAll('input[name="status"]')];
+  const skillInputs = () => [...el.userForm.querySelectorAll('input[name="skills"]')];
+
+  // ----- Field errors -----
+
+  // Where each field's error shows, and which element is marked invalid / focused
+  const fieldParts = {
+    name: { target: el.fields.name },
+    email: { target: el.fields.email },
+    username: { target: el.fields.username },
+    password: { target: el.fields.password },
+    role: { target: el.fields.role },
+    country: { target: $("user-country") },
+    dateOfBirth: { target: el.fields.dateOfBirth, error: "user-dob-error" },
+    experience: { target: el.fields.experience },
+    status: { target: $("user-status"), focus: () => (statusInputs().find((i) => i.checked) || statusInputs()[0]) },
+    skills: { target: $("user-skills"), focus: () => skillInputs()[0] },
+    bio: { target: el.fields.bio },
+    avatar: { target: $("avatar-dropzone"), focus: () => $("avatar-browse") },
+  };
+  for (const [field, parts] of Object.entries(fieldParts)) {
+    parts.error = $(parts.error || `user-${field}-error`);
+  }
+
+  // message: shown under the field; without one the field is only marked (server errors)
+  function setFieldError(field, message) {
+    const parts = fieldParts[field];
+    if (!parts) return;
+    parts.target.setAttribute("aria-invalid", "true");
+    if (message) {
+      parts.error.textContent = message;
+      parts.error.hidden = false;
+    }
+  }
+
+  function clearFieldError(field) {
+    const parts = fieldParts[field];
+    if (!parts) return;
+    parts.target.removeAttribute("aria-invalid");
+    parts.error.hidden = true;
+    parts.error.textContent = "";
+  }
+
+  function clearAllErrors() {
+    el.userError.hidden = true;
+    el.userError.textContent = "";
+    Object.keys(fieldParts).forEach(clearFieldError);
+  }
+
+  function focusField(field) {
+    const parts = fieldParts[field];
+    if (!parts) return;
+    const target = parts.focus ? parts.focus() : parts.target;
+    if (target) target.focus();
+  }
+
+  // Server errors go in the banner at the top; the field at fault is marked too
   function showFormError(message, field) {
     el.userError.textContent = message;
     el.userError.hidden = false;
-    if (field) {
-      field.setAttribute("aria-invalid", "true");
-      field.focus();
+    if (field && fieldParts[field]) {
+      setFieldError(field);
+      focusField(field);
+    } else {
+      el.userError.scrollIntoView({ block: "nearest" });
     }
   }
+
+  // Changing a field clears its error
+  function fieldOf(target) {
+    if (target.name === "status") return "status";
+    if (target.name === "skills") return "skills";
+    return Object.keys(fieldParts).find((field) => fieldParts[field].target === target);
+  }
+  el.userForm.addEventListener("input", (e) => {
+    const field = fieldOf(e.target);
+    if (field && field !== "avatar") clearFieldError(field);
+  });
+  el.userForm.addEventListener("change", (e) => {
+    const field = fieldOf(e.target);
+    if (field && field !== "avatar") clearFieldError(field);
+  });
+
+  // ----- Slider and bio counter -----
+
+  function updateExperience() {
+    const years = Number(el.fields.experience.value);
+    const text = years === 1 ? "1 year" : `${years} years`;
+    $("user-experience-value").textContent = text;
+    el.fields.experience.setAttribute("aria-valuetext", text);
+  }
+  el.fields.experience.addEventListener("input", updateExperience);
+
+  function updateBioCounter() {
+    const length = el.fields.bio.value.length;
+    const counter = $("user-bio-counter");
+    counter.textContent = `${length} / ${LIMITS.bioMaxLength}`;
+    counter.classList.toggle("is-over", length > LIMITS.bioMaxLength);
+  }
+  el.fields.bio.addEventListener("input", updateBioCounter);
+
+  // ----- Country: searchable dropdown -----
+  //
+  // Typing waits briefly, then asks GET /api/countries?q= and lists the
+  // matches; a test has to type, wait for the options, then click one.
+  // Arrow keys, Enter and Esc work as in any combobox.
+
+  const countryNames = new Map(); // code -> name, for showing a saved country
+  const country = {
+    input: $("user-country"),
+    list: $("country-listbox"),
+    value: $("user-country-value"),
+    selected: null, // { code, name }
+    options: [],
+    active: -1,
+    request: 0,
+    timer: null,
+  };
+
+  async function loadCountryNames() {
+    try {
+      const response = await fetch("/api/countries");
+      const list = await response.json();
+      list.forEach((c) => countryNames.set(c.code, c.name));
+    } catch (_) {
+      // Names are only for display; codes still work
+    }
+  }
+
+  function setCountry(selected) {
+    country.selected = selected;
+    country.value.value = selected ? selected.code : "";
+    country.input.value = selected ? selected.name : "";
+    country.input.dataset.value = selected ? selected.code : "";
+  }
+
+  function openCountryList() {
+    country.list.hidden = false;
+    country.input.setAttribute("aria-expanded", "true");
+  }
+
+  function closeCountryList() {
+    clearTimeout(country.timer);
+    country.request++; // ignore any answer still on its way
+    country.list.hidden = true;
+    country.input.setAttribute("aria-expanded", "false");
+    country.input.removeAttribute("aria-activedescendant");
+    country.active = -1;
+  }
+
+  function countryStatus(text, testid) {
+    const li = document.createElement("li");
+    li.className = "combo-status";
+    li.dataset.testid = testid;
+    li.setAttribute("role", "presentation");
+    li.textContent = text;
+    country.list.replaceChildren(li);
+  }
+
+  function renderCountryOptions() {
+    if (country.options.length === 0) {
+      countryStatus("No countries match", "country-no-results");
+      return;
+    }
+    country.list.replaceChildren(
+      ...country.options.map((c, index) => {
+        const li = document.createElement("li");
+        li.className = "combo-option";
+        li.id = `country-option-${c.code}`;
+        li.dataset.testid = "country-option";
+        li.dataset.value = c.code;
+        li.dataset.index = index;
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", String(Boolean(country.selected && country.selected.code === c.code)));
+        const name = document.createElement("span");
+        name.textContent = c.name;
+        const code = document.createElement("span");
+        code.className = "combo-code";
+        code.setAttribute("aria-hidden", "true");
+        code.textContent = c.code;
+        li.append(name, code);
+        return li;
+      })
+    );
+    setActiveCountry(country.active);
+  }
+
+  function setActiveCountry(index) {
+    const items = country.list.querySelectorAll('[role="option"]');
+    items.forEach((item) => item.classList.remove("is-active"));
+    country.active = index;
+    if (index < 0 || !items[index]) {
+      country.input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    items[index].classList.add("is-active");
+    items[index].scrollIntoView({ block: "nearest" });
+    country.input.setAttribute("aria-activedescendant", items[index].id);
+  }
+
+  function searchCountries(query) {
+    clearTimeout(country.timer);
+    const request = ++country.request;
+    openCountryList();
+    countryStatus("Searching…", "country-loading");
+    country.timer = setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/countries?q=${encodeURIComponent(query)}`);
+        if (!response.ok) throw new Error();
+        const list = await response.json();
+        if (request !== country.request) return;
+        list.forEach((c) => countryNames.set(c.code, c.name));
+        country.options = list;
+        country.active = -1;
+        renderCountryOptions();
+      } catch (_) {
+        if (request === country.request) countryStatus("Couldn't load countries", "country-error");
+      }
+    }, 300);
+  }
+
+  function chooseCountry(index) {
+    const chosen = country.options[index];
+    if (!chosen) return;
+    setCountry(chosen);
+    closeCountryList();
+    clearFieldError("country");
+  }
+
+  country.input.addEventListener("input", () => {
+    // Typing over a chosen country un-chooses it
+    if (country.selected && country.input.value !== country.selected.name) {
+      country.selected = null;
+      country.value.value = "";
+      country.input.dataset.value = "";
+    }
+    searchCountries(country.input.value.trim());
+  });
+
+  country.input.addEventListener("click", () => {
+    if (country.list.hidden) searchCountries(country.selected ? "" : country.input.value.trim());
+  });
+
+  country.input.addEventListener("keydown", (e) => {
+    const open = !country.list.hidden;
+    const count = country.list.querySelectorAll('[role="option"]').length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) {
+        searchCountries(country.selected ? "" : country.input.value.trim());
+      } else if (count) {
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        setActiveCountry((country.active + step + count) % count);
+      }
+    } else if (e.key === "Enter" && open) {
+      // Picks the highlighted country (or the only match) instead of submitting the form
+      e.preventDefault();
+      if (country.active >= 0) chooseCountry(country.active);
+      else if (count === 1) chooseCountry(0);
+    } else if (e.key === "Escape" && open) {
+      // Closes the list, not the dialog
+      e.preventDefault();
+      e.stopPropagation();
+      closeCountryList();
+    }
+  });
+
+  country.input.addEventListener("blur", () => {
+    closeCountryList();
+    // Leaving with a country chosen puts its full name back
+    if (country.selected) country.input.value = country.selected.name;
+  });
+
+  // mousedown would blur the input before the click lands
+  country.list.addEventListener("mousedown", (e) => e.preventDefault());
+  country.list.addEventListener("click", (e) => {
+    const option = e.target.closest('[role="option"]');
+    if (option) chooseCountry(Number(option.dataset.index));
+  });
+
+  // ----- Avatar: file upload with drag and drop -----
+
+  const avatarUi = {
+    input: $("user-avatar"),
+    dropzone: $("avatar-dropzone"),
+    preview: $("avatar-preview"),
+    initials: $("avatar-initials"),
+    fileName: $("avatar-file-name"),
+    remove: $("avatar-remove"),
+  };
+  let avatarValue = null; // data URL, or null for none
+  let avatarChanged = false;
+  let avatarFileError = "";
+
+  function showAvatar(label) {
+    const wrap = $("avatar-preview-wrap");
+    const seed = el.fields.username.value || el.fields.name.value;
+    // Neutral until there's a name, so the empty placeholder doesn't look like an error
+    if (seed) wrap.style.setProperty("--hue", hueOf(seed));
+    else wrap.style.removeProperty("--hue");
+    avatarUi.initials.textContent = initialsOf(el.fields.name.value);
+    avatarUi.initials.hidden = Boolean(avatarValue);
+    avatarUi.preview.hidden = !avatarValue;
+    if (avatarValue) avatarUi.preview.src = avatarValue;
+    else avatarUi.preview.removeAttribute("src");
+    avatarUi.remove.hidden = !avatarValue;
+    avatarUi.fileName.textContent = label || AVATAR_HINT;
+  }
+
+  function avatarError(message) {
+    avatarFileError = message;
+    clearFieldError("avatar");
+    if (message) setFieldError("avatar", message);
+  }
+
+  function readAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
+    });
+  }
+
+  // Small pictures are sent as they are; bigger ones are shrunk to a 256px JPEG
+  async function prepareAvatar(file) {
+    const dataUrl = await readAsDataUrl(file);
+    const img = await loadImage(dataUrl);
+    const { naturalWidth: w, naturalHeight: h } = img;
+    if (file.size <= LIMITS.avatarMaxBytes && Math.max(w, h) <= AVATAR_SIZE * 2) return dataUrl;
+    const scale = Math.min(1, AVATAR_SIZE / Math.max(w, h));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff"; // JPEG has no transparency
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.9);
+  }
+
+  async function takeAvatarFile(file) {
+    if (!file) return;
+    if (!LIMITS.avatarTypes.includes(file.type)) {
+      avatarError("Choose a PNG, JPEG, GIF or WebP image.");
+      return;
+    }
+    if (file.size > LIMITS.avatarFileMaxBytes) {
+      avatarError("Choose an image of 2 MB or less.");
+      return;
+    }
+    avatarUi.dropzone.setAttribute("aria-busy", "true");
+    try {
+      avatarValue = await prepareAvatar(file);
+      avatarChanged = true;
+      avatarError("");
+      showAvatar(file.name);
+    } catch (_) {
+      avatarError("That file couldn't be read as an image.");
+    } finally {
+      avatarUi.dropzone.removeAttribute("aria-busy");
+    }
+  }
+
+  avatarUi.input.addEventListener("change", () => takeAvatarFile(avatarUi.input.files[0]));
+
+  // Anywhere in the box opens the file picker, except Remove
+  avatarUi.dropzone.addEventListener("click", (e) => {
+    if (!e.target.closest("#avatar-remove")) avatarUi.input.click();
+  });
+
+  avatarUi.remove.addEventListener("click", () => {
+    avatarValue = null;
+    avatarChanged = true;
+    avatarUi.input.value = "";
+    avatarError("");
+    showAvatar();
+  });
+
+  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  ["dragenter", "dragover"].forEach((type) =>
+    avatarUi.dropzone.addEventListener(type, (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      avatarUi.dropzone.classList.add("is-dragging");
+    })
+  );
+  avatarUi.dropzone.addEventListener("dragleave", (e) => {
+    if (!avatarUi.dropzone.contains(e.relatedTarget)) avatarUi.dropzone.classList.remove("is-dragging");
+  });
+  avatarUi.dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    avatarUi.dropzone.classList.remove("is-dragging");
+    takeAvatarFile(e.dataTransfer.files[0]);
+  });
+  // A file dropped next to the box shouldn't replace the page with the image
+  window.addEventListener("dragover", (e) => hasFiles(e) && e.preventDefault());
+  window.addEventListener("drop", (e) => hasFiles(e) && e.preventDefault());
+
+  // The placeholder initials follow the name
+  el.fields.name.addEventListener("input", () => {
+    if (!avatarValue) showAvatar(avatarUi.fileName.textContent === AVATAR_HINT ? "" : avatarUi.fileName.textContent);
+  });
+
+  // ----- Open, fill, validate, save -----
 
   function openUserDialog(user = null) {
     editingUser = user;
     el.userForm.reset();
-    el.userError.hidden = true;
-    Object.values(el.fields).forEach((field) => field.removeAttribute("aria-invalid"));
+    clearAllErrors();
+    closeCountryList();
 
     el.userTitle.textContent = user ? "Edit user" : "Add user";
     el.userText.textContent = user ? `Update ${user.name}'s details.` : "They can sign in straight away.";
     el.userSave.textContent = user ? "Save changes" : "Add user";
     el.passwordHint.hidden = !user;
     el.fields.password.placeholder = user ? "Unchanged" : "";
-    if (user) {
-      el.fields.name.value = user.name;
-      el.fields.email.value = user.email;
-      el.fields.username.value = user.username;
-    }
+
+    // Users made through the API may not have every profile field
+    const values = { ...PROFILE_DEFAULTS, ...(user || {}) };
+    el.fields.name.value = user ? user.name : "";
+    el.fields.email.value = user ? user.email : "";
+    el.fields.username.value = user ? user.username : "";
+    el.fields.role.value = values.role || "";
+    setCountry(values.country ? { code: values.country, name: countryNames.get(values.country) || values.country } : null);
+    const range = window.UserOptions.dateOfBirthRange();
+    el.fields.dateOfBirth.min = range.min;
+    el.fields.dateOfBirth.max = range.max;
+    el.fields.dateOfBirth.value = values.dateOfBirth || "";
+    el.fields.experience.value = String(values.experience || 0);
+    statusInputs().forEach((input) => (input.checked = input.value === values.status));
+    skillInputs().forEach((input) => (input.checked = (values.skills || []).includes(input.value)));
+    el.fields.bio.value = values.bio || "";
+    avatarValue = values.avatar || null;
+    avatarChanged = false;
+    avatarFileError = "";
+    updateExperience();
+    updateBioCounter();
+    showAvatar();
+
     el.userDialog.showModal();
+    $("user-dialog").querySelector(".dialog-body").scrollTop = 0;
     el.fields.name.focus();
     updateUrl(user ? { edit: user.id, new: null } : { new: "1", edit: null });
   }
 
-  el.userDialog.addEventListener("close", () => updateUrl({ new: null, edit: null }));
+  el.userDialog.addEventListener("close", () => {
+    closeCountryList();
+    updateUrl({ new: null, edit: null });
+  });
 
   // Opens the dialog the URL asks for (?new=1 or ?edit=<id>) once users are loaded
   function openDialogFromUrl() {
@@ -383,25 +875,62 @@
     }
   }
 
+  function readForm() {
+    const values = {};
+    for (const key of ["name", "email", "username", "password"]) values[key] = el.fields[key].value.trim();
+    const status = statusInputs().find((input) => input.checked);
+    Object.assign(values, {
+      role: el.fields.role.value || null,
+      country: country.value.value || null,
+      status: status ? status.value : undefined,
+      skills: skillInputs().filter((input) => input.checked).map((input) => input.value),
+      dateOfBirth: el.fields.dateOfBirth.value || null,
+      experience: Number(el.fields.experience.value),
+      bio: el.fields.bio.value.trim(),
+    });
+    return values;
+  }
+
+  // The form asks for more than the API does: role, country, date of birth
+  // and a skill are optional in the API but required here.
+  function validateForm(values) {
+    const errors = {};
+    const add = (field, message) => {
+      if (!errors[field]) errors[field] = message;
+    };
+    const required = editingUser ? ["name", "email", "username"] : ["name", "email", "username", "password"];
+    for (const key of required) {
+      if (!values[key]) add(key, `${key[0].toUpperCase()}${key.slice(1)} is required.`);
+    }
+    if (values.email && !isValidEmail(values.email)) add("email", "Enter a valid email address.");
+    if (!values.role) add("role", "Choose a role.");
+    if (!values.country) {
+      add("country", country.input.value.trim() ? "Choose a country from the list." : "Choose a country.");
+    }
+    // A half-typed date leaves the input empty but marked bad
+    if (el.fields.dateOfBirth.validity.badInput) add("dateOfBirth", "Enter a complete date.");
+    else if (!values.dateOfBirth) add("dateOfBirth", "Enter a date of birth.");
+    if (!values.status) add("status", "Choose a status.");
+    if (values.skills.length === 0) add("skills", "Choose at least one skill.");
+    for (const { field, message } of window.UserOptions.validateProfile(values)) add(field, `${message}.`);
+    if (avatarFileError) add("avatar", avatarFileError);
+    return errors;
+  }
+
   el.userForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    el.userError.hidden = true;
-    Object.values(el.fields).forEach((field) => field.removeAttribute("aria-invalid"));
+    clearAllErrors();
 
-    const values = {};
-    for (const [key, field] of Object.entries(el.fields)) values[key] = field.value.trim();
-
-    const required = editingUser ? ["name", "email", "username"] : ["name", "email", "username", "password"];
-    const missing = required.find((key) => !values[key]);
-    if (missing) {
-      showFormError(`${missing[0].toUpperCase()}${missing.slice(1)} is required.`, el.fields[missing]);
-      return;
-    }
-    if (!isValidEmail(values.email)) {
-      showFormError("Enter a valid email address.", el.fields.email);
+    const values = readForm();
+    const errors = validateForm(values);
+    const fields = Object.keys(fieldParts).filter((field) => errors[field]);
+    if (fields.length) {
+      fields.forEach((field) => setFieldError(field, errors[field]));
+      focusField(fields[0]);
       return;
     }
     if (editingUser && !values.password) delete values.password;
+    if (avatarChanged) values.avatar = avatarValue;
 
     el.userSave.disabled = true;
     try {
@@ -417,7 +946,7 @@
       el.userDialog.close();
       render();
     } catch (error) {
-      if (!leaving) showFormError(error.message);
+      if (!leaving) showFormError(error.message, error.field);
     } finally {
       el.userSave.disabled = false;
     }
@@ -532,6 +1061,7 @@
   }
 
   el.search.value = new URLSearchParams(window.location.search).get("q") || "";
+  loadCountryNames();
   load().then(() => {
     if (!loadError && !leaving) openDialogFromUrl();
   });

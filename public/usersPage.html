@@ -71,6 +71,7 @@
         <thead>
           <tr>
             <th>User</th>
+            <th class="col-role">Role</th>
             <th class="col-username">Username</th>
             <th class="col-actions"><span class="sr-only">Actions</span></th>
           </tr>
@@ -93,8 +94,8 @@
   </main>
 
   <!-- Add and edit share this dialog -->
-  <dialog class="dialog" id="user-dialog" data-testid="user-dialog" aria-labelledby="user-dialog-title">
-    <form class="dialog-inner" id="user-form" data-testid="user-form" novalidate>
+  <dialog class="dialog dialog-lg" id="user-dialog" data-testid="user-dialog" aria-labelledby="user-dialog-title">
+    <form class="dialog-inner dialog-scroll" id="user-form" data-testid="user-form" novalidate>
       <div class="dialog-head">
         <div>
           <h2 class="dialog-title" id="user-dialog-title" data-testid="user-dialog-title">Add user</h2>
@@ -104,27 +105,128 @@
           <i class="fas fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
-      <div class="alert" id="user-form-error" data-testid="user-form-error" role="alert" hidden></div>
-      <div class="field">
-        <label class="label" for="user-name">Name</label>
-        <input class="input" id="user-name" data-testid="user-name-input" name="name" type="text" autocomplete="off" required />
-      </div>
-      <div class="field">
-        <label class="label" for="user-email">Email</label>
-        <input class="input" id="user-email" data-testid="user-email-input" name="email" type="email" autocomplete="off" required />
-      </div>
-      <div class="field-row">
-        <div class="field">
-          <label class="label" for="user-username">Username</label>
-          <input class="input" id="user-username" data-testid="user-username-input" name="username" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required />
+
+      <div class="dialog-body">
+        <div class="alert" id="user-form-error" data-testid="user-form-error" role="alert" hidden></div>
+
+        <div class="section" role="group" aria-labelledby="section-account">
+          <h3 class="section-title" id="section-account">Account</h3>
+          <div class="field">
+            <label class="label" for="user-name">Name</label>
+            <input class="input" id="user-name" data-testid="user-name-input" name="name" type="text" autocomplete="off" required aria-describedby="user-name-error" />
+            <p class="field-error" id="user-name-error" data-testid="user-name-error" hidden></p>
+          </div>
+          <div class="field">
+            <label class="label" for="user-email">Email</label>
+            <input class="input" id="user-email" data-testid="user-email-input" name="email" type="email" autocomplete="off" required aria-describedby="user-email-error" />
+            <p class="field-error" id="user-email-error" data-testid="user-email-error" hidden></p>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="label" for="user-username">Username</label>
+              <input class="input" id="user-username" data-testid="user-username-input" name="username" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="user-username-error" />
+              <p class="field-error" id="user-username-error" data-testid="user-username-error" hidden></p>
+            </div>
+            <div class="field">
+              <label class="label" for="user-password">Password</label>
+              <input class="input" id="user-password" data-testid="user-password-input" name="password" type="password" autocomplete="new-password" aria-describedby="user-password-hint user-password-error" />
+              <p class="field-error" id="user-password-error" data-testid="user-password-error" hidden></p>
+            </div>
+          </div>
+          <p class="hint hint-tight" id="user-password-hint" data-testid="password-hint" hidden>Leave the password blank to keep the current one.</p>
         </div>
-        <div class="field">
-          <label class="label" for="user-password">Password</label>
-          <input class="input" id="user-password" data-testid="user-password-input" name="password" type="password" autocomplete="new-password" />
+
+        <div class="section" role="group" aria-labelledby="section-profile">
+          <h3 class="section-title" id="section-profile">Profile</h3>
+
+          <!-- Avatar: file input, or drag and drop onto the box -->
+          <div class="field">
+            <span class="label" id="user-avatar-label">Avatar <span class="optional">optional</span></span>
+            <div class="dropzone" id="avatar-dropzone" data-testid="avatar-dropzone">
+              <span class="avatar avatar-lg" id="avatar-preview-wrap" aria-hidden="true">
+                <img id="avatar-preview" data-testid="avatar-preview" alt="" hidden />
+                <span id="avatar-initials"></span>
+              </span>
+              <div class="dropzone-text">
+                <p><button type="button" class="link-btn" id="avatar-browse" data-testid="avatar-browse">Choose an image</button> or drag one here</p>
+                <p class="hint" id="avatar-file-name" data-testid="avatar-file-name">PNG, JPEG, GIF or WebP, up to 2 MB</p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="avatar-remove" data-testid="avatar-remove" hidden>Remove</button>
+              <input class="sr-only" id="user-avatar" data-testid="user-avatar-input" name="avatar" type="file" accept="image/png,image/jpeg,image/gif,image/webp" aria-labelledby="user-avatar-label" aria-describedby="avatar-file-name user-avatar-error" tabindex="-1" />
+            </div>
+            <p class="field-error" id="user-avatar-error" data-testid="user-avatar-error" hidden></p>
+          </div>
+
+          <div class="field-row">
+            <!-- Native select -->
+            <div class="field">
+              <label class="label" for="user-role">Role</label>
+              <select class="input select" id="user-role" data-testid="user-role-select" name="role" required aria-describedby="user-role-error">
+                <option value="">Choose a role</option>
+              </select>
+              <p class="field-error" id="user-role-error" data-testid="user-role-error" hidden></p>
+            </div>
+
+            <!-- Custom searchable dropdown (ARIA combobox); results come from GET /api/countries -->
+            <div class="field">
+              <label class="label" for="user-country">Country</label>
+              <div class="combo" id="country-combo" data-testid="country-combobox">
+                <input class="input" id="user-country" data-testid="user-country-input" type="text" role="combobox" autocomplete="off" spellcheck="false"
+                  aria-autocomplete="list" aria-expanded="false" aria-controls="country-listbox" aria-describedby="user-country-error" placeholder="Search countries" />
+                <i class="fas fa-chevron-down combo-chevron" aria-hidden="true"></i>
+                <ul class="combo-list" id="country-listbox" data-testid="country-listbox" role="listbox" aria-label="Countries" hidden></ul>
+                <input type="hidden" id="user-country-value" data-testid="user-country-value" name="country" />
+              </div>
+              <p class="field-error" id="user-country-error" data-testid="user-country-error" hidden></p>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <!-- Native date picker -->
+            <div class="field">
+              <label class="label" for="user-dob">Date of birth</label>
+              <input class="input" id="user-dob" data-testid="user-dob-input" name="dateOfBirth" type="date" required aria-describedby="user-dob-error" />
+              <p class="field-error" id="user-dob-error" data-testid="user-dob-error" hidden></p>
+            </div>
+
+            <!-- Slider -->
+            <div class="field">
+              <div class="label-row">
+                <label class="label" for="user-experience">Experience</label>
+                <output class="slider-value" id="user-experience-value" data-testid="user-experience-value" for="user-experience">0 years</output>
+              </div>
+              <input class="slider" id="user-experience" data-testid="user-experience-slider" name="experience" type="range" min="0" max="40" step="1" value="0" aria-describedby="user-experience-error" />
+              <p class="field-error" id="user-experience-error" data-testid="user-experience-error" hidden></p>
+            </div>
+          </div>
+
+          <!-- Radio buttons -->
+          <fieldset class="field choice-group" id="user-status" data-testid="user-status-group" aria-describedby="user-status-error">
+            <legend class="label">Status</legend>
+            <div class="choices choices-inline" id="status-choices"></div>
+            <p class="field-error" id="user-status-error" data-testid="user-status-error" hidden></p>
+          </fieldset>
+
+          <!-- Checkboxes -->
+          <fieldset class="field choice-group" id="user-skills" data-testid="user-skills-group" aria-describedby="user-skills-error">
+            <legend class="label">Skills <span class="optional">choose at least one</span></legend>
+            <div class="choices choices-grid" id="skill-choices"></div>
+            <p class="field-error" id="user-skills-error" data-testid="user-skills-error" hidden></p>
+          </fieldset>
+
+          <!-- Long text with a character counter -->
+          <div class="field">
+            <div class="label-row">
+              <label class="label" for="user-bio">Bio <span class="optional">optional</span></label>
+              <span class="counter" id="user-bio-counter" data-testid="user-bio-counter" aria-live="polite">0 / 500</span>
+            </div>
+            <textarea class="input textarea" id="user-bio" data-testid="user-bio-input" name="bio" rows="3" aria-describedby="user-bio-counter user-bio-error"></textarea>
+            <p class="field-error" id="user-bio-error" data-testid="user-bio-error" hidden></p>
+          </div>
         </div>
       </div>
-      <p class="hint" id="user-password-hint" data-testid="password-hint" hidden>Leave the password blank to keep the current one.</p>
-      <div class="dialog-actions">
+
+      <div class="dialog-actions dialog-foot">
         <button type="button" class="btn" data-close data-testid="user-dialog-cancel">Cancel</button>
         <button type="submit" class="btn btn-primary" id="user-save" data-testid="user-dialog-save">Add user</button>
       </div>
@@ -145,6 +247,7 @@
 
   <div class="toasts" id="toasts" data-testid="toasts" aria-live="polite"></div>
 
+  <script src="./scripts/userOptions.js"></script>
   <script src="./scripts/usersPage.js"></script>
 </body>
 

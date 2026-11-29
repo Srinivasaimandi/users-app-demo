@@ -6,63 +6,163 @@
       "name": "admin",
       "email": "admin@example.com",
       "username": "admin",
-      "password": "admin"
+      "password": "admin",
+      "role": null,
+      "country": null,
+      "status": "active",
+      "skills": [],
+      "dateOfBirth": null,
+      "experience": 0,
+      "bio": "Built-in administrator account.",
+      "avatar": null
     },
     {
       "id": 1,
       "name": "John Doe",
       "email": "johndoe@example.com",
       "username": "johndoe",
-      "password": "$test123#"
+      "password": "$test123#",
+      "role": "developer",
+      "country": "US",
+      "status": "active",
+      "skills": [
+        "javascript",
+        "typescript",
+        "sql"
+      ],
+      "dateOfBirth": "1990-04-12",
+      "experience": 10,
+      "bio": "Full-stack developer who likes tidy APIs.",
+      "avatar": null
     },
     {
       "id": 2,
       "name": "Jane Smith",
       "email": "janesmith@example.com",
       "username": "janesmith",
-      "password": "$test123#"
+      "password": "$test123#",
+      "role": "qa-engineer",
+      "country": "GB",
+      "status": "active",
+      "skills": [
+        "java",
+        "selenium",
+        "api-testing"
+      ],
+      "dateOfBirth": "1993-09-03",
+      "experience": 7,
+      "bio": "Test automation engineer.",
+      "avatar": null
     },
     {
       "id": 3,
       "name": "Srinivasa Rao Imandi",
       "email": "srinivasaimandi@example.com",
       "username": "srinivasaimandi",
-      "password": "$test123#"
+      "password": "$test123#",
+      "role": "qa-engineer",
+      "country": "IN",
+      "status": "active",
+      "skills": [
+        "javascript",
+        "typescript",
+        "java",
+        "selenium",
+        "playwright",
+        "api-testing"
+      ],
+      "dateOfBirth": "1991-07-21",
+      "experience": 9,
+      "bio": "Maintainer of this demo app.",
+      "avatar": null
     },
     {
       "id": 4,
       "name": "Emmie Friesen",
       "email": "emmiefriesen@yahoo.com",
       "username": "emmiefriesen",
-      "password": "$test123#"
+      "password": "$test123#",
+      "role": "designer",
+      "country": "DE",
+      "status": "active",
+      "skills": [
+        "javascript"
+      ],
+      "dateOfBirth": "1996-02-28",
+      "experience": 4,
+      "bio": "",
+      "avatar": null
     },
     {
       "id": 5,
       "name": "Clare Destiny",
       "email": "claredestiny@yahoo.com",
       "username": "claredestiny",
-      "password": "$test123#"
+      "password": "$test123#",
+      "role": "product-manager",
+      "country": "CA",
+      "status": "invited",
+      "skills": [
+        "sql"
+      ],
+      "dateOfBirth": "1988-11-15",
+      "experience": 12,
+      "bio": "",
+      "avatar": null
     },
     {
       "id": 6,
       "name": "Stevie Lloyd",
       "email": "stevielloyd@yahoo.com",
       "username": "stevielloyd",
-      "password": "$test123#"
+      "password": "$test123#",
+      "role": "support",
+      "country": "AU",
+      "status": "active",
+      "skills": [
+        "sql",
+        "api-testing"
+      ],
+      "dateOfBirth": "1999-05-30",
+      "experience": 2,
+      "bio": "",
+      "avatar": null
     },
     {
       "id": 7,
       "name": "Vladimir Rossie",
       "email": "vladimirrossie@yahoo.com",
       "username": "vladimirrossie",
-      "password": "$test123#"
+      "password": "$test123#",
+      "role": "developer",
+      "country": "IT",
+      "status": "suspended",
+      "skills": [
+        "python",
+        "sql"
+      ],
+      "dateOfBirth": "1985-12-01",
+      "experience": 15,
+      "bio": "",
+      "avatar": null
     },
     {
       "id": 8,
       "name": "Elsie Walker",
       "email": "elsieealker@hotmail.com",
       "username": "elsieealker",
-      "password": "$test123#"
+      "password": "$test123#",
+      "role": "qa-engineer",
+      "country": "IE",
+      "status": "active",
+      "skills": [
+        "python",
+        "playwright"
+      ],
+      "dateOfBirth": "1997-08-09",
+      "experience": 3,
+      "bio": "",
+      "avatar": null
     }
   ]
 }
