@@ -169,7 +169,7 @@
 <ul>
   <li><strong>REST API</strong> under <code>/api</code>, documented live with Swagger UI at <code>/api-docs/</code>.</li>
   <li><strong>GraphQL API</strong> at <code>/graphql</code>, with the Apollo explorer on the same URL.</li>
-  <li><strong>Web UI</strong>: a login page (<code>/</code>) and a users table (<code>/usersPage.html</code>) built with plain HTML, Bootstrap and vanilla JavaScript.</li>
+  <li><strong>Web UI</strong>: a login page (<code>/</code>) and a users table (<code>/usersPage.html</code>) built with plain HTML, hand-written CSS and vanilla JavaScript.</li>
 </ul>
 <p>There is no database. Users live in a JSON file that is read and rewritten on every request, and can be reset to a known seed at any time. That makes test runs repeatable.</p>
 </section>
@@ -228,8 +228,8 @@ data/
   data.json               <span class="c"># working copy (git-ignored, created at startup)</span>
 public/                   <span class="c"># static web UI, served by express.static</span>
   index.html, usersPage.html
-  scripts/index.js, scripts/usersPage.js
-  styles/…, styles/themes/*.css
+  scripts/index.js, scripts/usersPage.js, scripts/theme.js
+  styles/app.css
 Dockerfile, .dockerignore
 .github/workflows/docker-publish.yml</code></pre>
 <p>REST and GraphQL do not share handlers, but they share <code>utils/dataUtils.js</code> and <code>utils/userValidation.js</code>. That is where the business rules live, so change rules there and both APIs pick them up.</p>
@@ -442,23 +442,25 @@ type Mutation {
 <!-- ============================================================ -->
 <section id="frontend">
 <h2>Web UI</h2>
-<p>The UI is static files in <code>public/</code>, with no bundler. Bootstrap 5.3 and Font Awesome 6.5 load from CDNs.</p>
-<h3>Login page — <code>index.html</code> + <code>scripts/index.js</code></h3>
+<p>The UI is static files in <code>public/</code>, with no bundler and no CSS framework. Both pages share <code>styles/app.css</code>. Light is the default; the moon/sun button (<code>[data-theme-toggle]</code>, handled by <code>scripts/theme.js</code>) switches to dark and back. The choice is saved as <code>localStorage["users-app-theme"]</code> (<code>"light"</code> or <code>"dark"</code>) and applied as <code>html[data-theme="dark"]</code>; <code>theme.js</code> loads in <code>&lt;head&gt;</code> so there is no flash on load. Font Awesome 6.5 and the Inter font load from CDNs.</p>
+<h3>Sign-in page — <code>index.html</code> + <code>scripts/index.js</code></h3>
 <ul>
-  <li>Posts to <code>/api/login</code>, stores the key in <code>localStorage["x-api-token"]</code>, then redirects to <code>usersPage.html</code>.</li>
-  <li>Clicking the word <em>Users</em> in the heading cycles through the <code>cool</code>, <code>warm</code> and <code>fresh</code> themes. The choice is saved as <code>localStorage["users-app-theme"]</code> and read by the users page too. Themes are CSS custom properties scoped to <code>body[data-theme="…"]</code>.</li>
+  <li>Posts to <code>/api/login</code>, stores the key in <code>localStorage["x-api-token"]</code> and the username in <code>localStorage["users-app-username"]</code> (shown in the users page header), then redirects to <code>usersPage.html</code>.</li>
+  <li>The <strong>Demo account</strong> box (<code>#login-credentials</code>) shows the demo login; its <strong>Use</strong> button (<code>#use-demo</code>) fills the form. The eye button (<code>#toggle-password</code>) shows or hides the password.</li>
+  <li>Errors appear in <code>#login-error</code>. Links to Swagger (<code>#swagger-link</code>), GraphQL (<code>#graphql-link</code>) and GitHub sit under the form.</li>
 </ul>
 <h3>Users page — <code>usersPage.html</code> + <code>scripts/usersPage.js</code></h3>
 <ul>
-  <li>Loads <code>GET /api/users</code> on page load. Any 401 clears the stored key and returns to the login page (for example, after a server restart).</li>
-  <li>The admin user (id 0) is never shown. Protected users get a lock icon instead of edit and delete buttons. <code>PROTECTED_USER_IDS</code> is duplicated here and must match <code>utils/userValidation.js</code>.</li>
-  <li><strong>Search</strong> filters on the client, across id, name, email and username, and also matches with spaces removed. It is disabled while a row is being edited, because re-rendering would throw away the edit.</li>
-  <li><strong>Edit</strong> is inline (name, email, username). Save sends a <code>PUT</code>; Cancel or <kbd>Esc</kbd> restores the row from the cached <code>allUsers</code>.</li>
-  <li><strong>Add</strong> and <strong>Delete</strong> use modal dialogs. Delete asks for confirmation before calling the API.</li>
-  <li><strong>Refresh</strong> re-fetches; <strong>Reset data</strong> calls <code>PUT /api/users/reset-data</code>; <strong>Logout</strong> calls <code>/api/logout</code> and clears the stored key.</li>
-  <li>User data is always inserted with <code>textContent</code>, never <code>innerHTML</code> (see <code>textCell()</code>). Keep it that way to avoid XSS from stored names.</li>
+  <li>Loads <code>GET /api/users</code> on page load, showing placeholder rows until it answers. Any 401 clears the stored key and returns to the sign-in page (for example, after a server restart).</li>
+  <li>Each row shows an initials avatar, the name with the email underneath, and the username. The admin user (id 0) is never shown. Protected users get a <em>Protected</em> badge instead of edit and delete buttons. <code>PROTECTED_USER_IDS</code> is duplicated here and must match <code>utils/userValidation.js</code>.</li>
+  <li><strong>Search</strong> (<code>#search-input</code>) filters on the client across name, email and username, and also matches with spaces removed. Press <kbd>/</kbd> to focus it and <kbd>Esc</kbd> to clear it.</li>
+  <li><strong>Add</strong> (<code>#add-btn</code>) and <strong>Edit</strong> (the pencil on a row) open the same dialog, <code>#user-dialog</code>, with fields <code>#user-name</code>, <code>#user-email</code>, <code>#user-username</code> and <code>#user-password</code>. When editing, a blank password keeps the current one.</li>
+  <li><strong>Delete</strong> and <strong>Reset data</strong> (<code>#reset-btn</code>) ask for confirmation in <code>#confirm-dialog</code> (<code>#confirm-ok</code> / <code>#confirm-cancel</code>). <strong>Refresh</strong> (<code>#refresh-btn</code>) re-fetches; <strong>Log out</strong> (<code>#logout-link</code>) calls <code>/api/logout</code> and clears the stored key.</li>
+  <li>Successful actions and failures show a short toast in <code>#toasts</code>. Load failures, an empty list and searches with no results show a message in place of the table (<code>#table-state</code>).</li>
+  <li>Dialogs are native <code>&lt;dialog&gt;</code> elements, so <kbd>Esc</kbd> closes them; clicking the dimmed backdrop does too.</li>
+  <li>User data is always inserted with <code>textContent</code>, never <code>innerHTML</code> (see <code>buildRow()</code>). Keep it that way to avoid XSS from stored names.</li>
 </ul>
-<p>Automation scripts target the element ids (<code>username-id</code>, <code>password-id</code>, <code>search-input</code>, <code>add-btn</code>, <code>refresh-btn</code>, <code>reset-btn</code>, <code>logout-link</code>, <code>users-table</code>, <code>add-user-*</code>, <code>delete-user-*</code>, …). Treat them as a public interface and don't rename them casually.</p>
+<p>Automation scripts target the element ids listed above. Treat them as a public interface and don't rename them casually. Rows carry <code>data-user-id</code>, and their buttons have the classes <code>edit-btn</code> and <code>delete-btn</code>.</p>
 </section>
 
 <!-- ============================================================ -->
@@ -500,8 +502,6 @@ type Mutation {
 <h2>Known issues</h2>
 <p>Found while reading the code for this guide. None of them have been fixed.</p>
 <ul class="issues">
-  <li><strong>Three theme stylesheets are unused.</strong>
-    <code>bold.css</code>, <code>dark.css</code> and <code>pastel.css</code> are in <code>public/styles/themes/</code> but no page links them and the theme cycle only includes <code>cool</code>, <code>warm</code> and <code>fresh</code>.</li>
   <li><strong>The fixed API key is in source control.</strong>
     Anyone who can read the repository can call every endpoint with it. That is intended for automation, but the key should not be reused anywhere it matters.</li>
   <li><strong>Passwords are stored in plain text</strong> in <code>data.json</code>. Fine for a demo; don't put real credentials in it.</li>
