@@ -3,118 +3,144 @@
 
 <head>
   <meta charset="UTF-8" />
-  <title>Users List</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="./styles/usersStyles.css" />
-    <link rel="stylesheet" href="./styles/themes/cool.css" />
-    <link rel="stylesheet" href="./styles/themes/warm.css" />
-    <link rel="stylesheet" href="./styles/themes/fresh.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Users · Users App</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Ccircle cx='16' cy='12.5' r='4.5' fill='white'/%3E%3Cpath d='M8 25c1.2-4.4 4.3-6.5 8-6.5s6.8 2.1 8 6.5' fill='white'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="./styles/app.css" />
+  <script src="./scripts/theme.js"></script>
 </head>
 
 <body>
-  <a href="https://github.com/Srinivasaimandi/users-app-demo">
-    <img style="position: absolute; top: 0; right: 0; border: 0;" src="./images/forkme_right_green_007200.png"
-      alt="Fork me on GitHub">
-  </a>
-  <div class="container py-5">
-    <div class="card shadow-lg border-0">
-      <div class="card-body p-4 p-lg-5">
-        <div class="users-toolbar mb-3">
-          <div class="users-toolbar-top">
-            <h1 class="h3 fw-bold m-0 users-title">Users List</h1>
-            <div class="users-toolbar-center">
-              <div class="users-toolbar-search">
-                <input type="text" id="search-input" class="form-control users-search" placeholder="Search by name or email..." />
-              </div>
-            </div>
-            <div class="users-toolbar-right">
-              <div class="users-toolbar-actions">
-                <button id="add-btn" class="toolbar-btn" data-tooltip="Add user" aria-label="Add user">
-                  <i class="fas fa-plus"></i>
-                </button>
-                <button id="refresh-btn" class="toolbar-btn" data-tooltip="Refresh" aria-label="Refresh users">
-                  <i class="fas fa-sync-alt"></i>
-                </button>
-                <button id="reset-btn" class="toolbar-btn" data-tooltip="Reset data" aria-label="Reset data">
-                  <i class="fas fa-rotate-left"></i>
-                </button>
-              </div>
-              <a href="#" id="logout-link" class="btn btn-outline-primary btn-sm">Logout</a>
-            </div>
-          </div>
-        </div>
-        <div class="alert alert-danger py-2" id="error-msg" style="display:none;"></div>
-        <div class="modal-overlay" id="add-user-modal" aria-hidden="true">
-          <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="add-user-title">
-            <div class="modal-header">
-              <h2 id="add-user-title" class="h5 m-0">Add User</h2>
-              <button type="button" class="modal-close" id="add-user-close" aria-label="Close">
-                <i class="fas fa-times"></i>
-              </button>
-            </div>
-            <div class="modal-body">
-              <div class="alert alert-danger py-2" id="add-user-error" style="display:none;"></div>
-              <form id="add-user-form" novalidate>
-                <div class="mb-3">
-                  <label for="add-name" class="form-label">Name</label>
-                  <input id="add-name" name="name" type="text" class="form-control" required />
-                </div>
-                <div class="mb-3">
-                  <label for="add-email" class="form-label">Email</label>
-                  <input id="add-email" name="email" type="email" class="form-control" required />
-                </div>
-                <div class="mb-3">
-                  <label for="add-username" class="form-label">Username</label>
-                  <input id="add-username" name="username" type="text" class="form-control" required />
-                </div>
-                <div class="mb-3">
-                  <label for="add-password" class="form-label">Password</label>
-                  <input id="add-password" name="password" type="password" class="form-control" required />
-                </div>
-                <div class="modal-actions">
-                  <button type="submit" class="btn btn-primary" id="add-user-save">Save</button>
-                  <button type="button" class="btn btn-outline-secondary" id="add-user-cancel">Cancel</button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-        <div class="modal-overlay" id="delete-user-modal" aria-hidden="true">
-          <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="delete-user-title" aria-describedby="delete-user-message">
-            <div class="modal-header">
-              <h2 id="delete-user-title" class="h5 m-0">Delete User</h2>
-              <button type="button" class="modal-close" id="delete-user-close" aria-label="Close">
-                <i class="fas fa-times"></i>
-              </button>
-            </div>
-            <div class="modal-body">
-              <p id="delete-user-message" class="mb-3"></p>
-              <div class="modal-actions">
-                <button type="button" class="btn btn-danger" id="delete-user-confirm">Delete</button>
-                <button type="button" class="btn btn-outline-secondary" id="delete-user-cancel">Cancel</button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="table-responsive">
-          <table id="users-table" class="table align-middle table-hover" style="display:none;">
-      <thead>
-        <tr>
-          <th class="row-num">#</th>
-          <th>Name</th>
-          <th>Email</th>
-          <th>Username</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-          </table>
-        </div>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="logo" href="usersPage.html">
+        <span class="logo-mark" aria-hidden="true"><i class="fas fa-user"></i></span>
+        <span>Users App</span>
+      </a>
+      <nav class="topnav" aria-label="Main">
+        <a class="topnav-link is-active" href="usersPage.html" aria-current="page">Users</a>
+        <a class="topnav-link" href="/api-docs/" target="_blank">API docs <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+        <a class="topnav-link" href="/graphql" target="_blank">GraphQL <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+      </nav>
+      <div class="topbar-right">
+        <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false">
+          <i class="fas fa-moon" aria-hidden="true"></i>
+        </button>
+        <span class="me" id="me" hidden>
+          <span class="avatar avatar-sm" id="me-avatar" aria-hidden="true"></span>
+          <span class="me-name" id="me-name"></span>
+        </span>
+        <button type="button" class="btn btn-sm" id="logout-link">Log out</button>
       </div>
     </div>
-  </div>
-  <script src="./scripts/usersPage.js">  </script>
+  </header>
+
+  <main class="container page">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">Users <span class="count" id="user-count" aria-label="user count"></span></h1>
+        <p class="page-sub">Everyone who can sign in to the demo app.</p>
+      </div>
+      <button type="button" class="btn btn-primary" id="add-btn">
+        <i class="fas fa-plus" aria-hidden="true"></i>Add user
+      </button>
+    </div>
+
+    <section class="card" aria-label="Users">
+      <div class="card-toolbar">
+        <div class="search">
+          <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+          <input type="search" id="search-input" class="input" placeholder="Search users" aria-label="Search by name, email or username" autocomplete="off" />
+          <kbd class="kbd" aria-hidden="true">/</kbd>
+        </div>
+        <div class="toolbar-actions">
+          <button type="button" class="btn btn-ghost btn-icon" id="refresh-btn" aria-label="Refresh" data-tooltip="Refresh">
+            <i class="fas fa-rotate-right" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="reset-btn">
+            <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>Reset data
+          </button>
+        </div>
+      </div>
+
+      <table class="table" id="users-table">
+        <thead>
+          <tr>
+            <th>User</th>
+            <th class="col-username">Username</th>
+            <th class="col-actions"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <div class="state" id="table-state" hidden>
+        <span class="state-icon" aria-hidden="true"><i class="fas fa-users"></i></span>
+        <p class="state-title" id="state-title"></p>
+        <p class="state-text" id="state-text"></p>
+        <button type="button" class="btn btn-sm" id="state-action" hidden></button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Add and edit share this dialog -->
+  <dialog class="dialog" id="user-dialog" aria-labelledby="user-dialog-title">
+    <form class="dialog-inner" id="user-form" novalidate>
+      <div class="dialog-head">
+        <div>
+          <h2 class="dialog-title" id="user-dialog-title">Add user</h2>
+          <p class="dialog-text" id="user-dialog-text">They can sign in straight away.</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" data-close aria-label="Close">
+          <i class="fas fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="alert" id="user-form-error" role="alert" hidden></div>
+      <div class="field">
+        <label class="label" for="user-name">Name</label>
+        <input class="input" id="user-name" name="name" type="text" autocomplete="off" required />
+      </div>
+      <div class="field">
+        <label class="label" for="user-email">Email</label>
+        <input class="input" id="user-email" name="email" type="email" autocomplete="off" required />
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label class="label" for="user-username">Username</label>
+          <input class="input" id="user-username" name="username" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required />
+        </div>
+        <div class="field">
+          <label class="label" for="user-password">Password</label>
+          <input class="input" id="user-password" name="password" type="password" autocomplete="new-password" />
+        </div>
+      </div>
+      <p class="hint" id="user-password-hint" hidden>Leave the password blank to keep the current one.</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="user-save">Add user</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirmation for delete and reset -->
+  <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <form class="dialog-inner" method="dialog">
+      <h2 class="dialog-title" id="confirm-title"></h2>
+      <p class="dialog-text" id="confirm-text"></p>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel" id="confirm-cancel">Cancel</button>
+        <button class="btn btn-danger" value="confirm" id="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="./scripts/usersPage.js"></script>
 </body>
 
 </html>

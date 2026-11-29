@@ -1,534 +1,473 @@
-// Fetch and render users after login
-    let allUsers = [];
-    // Must match PROTECTED_USER_IDS in utils/userValidation.js (admin, srinivasaimandi)
-    const PROTECTED_USER_IDS = [0, 3];
-    const themeKey = "users-app-theme";
-    const storedTheme = localStorage.getItem(themeKey);
-    if (storedTheme) {
-      document.body.setAttribute("data-theme", storedTheme);
+// Users page: lists users and lets you add, edit and delete them.
+(() => {
+  // Must match PROTECTED_USER_IDS in utils/userValidation.js (admin, srinivasaimandi)
+  const PROTECTED_USER_IDS = [0, 3];
+  // The admin user is never listed
+  const HIDDEN_USER_IDS = [0];
+  const TOKEN_KEY = "x-api-token";
+  const USERNAME_KEY = "users-app-username";
+  // Same rule as utils/userValidation.js
+  const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    count: $("user-count"),
+    search: $("search-input"),
+    table: $("users-table"),
+    tbody: document.querySelector("#users-table tbody"),
+    state: $("table-state"),
+    stateTitle: $("state-title"),
+    stateText: $("state-text"),
+    stateAction: $("state-action"),
+    refresh: $("refresh-btn"),
+    userDialog: $("user-dialog"),
+    userForm: $("user-form"),
+    userTitle: $("user-dialog-title"),
+    userText: $("user-dialog-text"),
+    userError: $("user-form-error"),
+    userSave: $("user-save"),
+    passwordHint: $("user-password-hint"),
+    fields: {
+      name: $("user-name"),
+      email: $("user-email"),
+      username: $("user-username"),
+      password: $("user-password"),
+    },
+    confirmDialog: $("confirm-dialog"),
+    confirmTitle: $("confirm-title"),
+    confirmText: $("confirm-text"),
+    confirmOk: $("confirm-ok"),
+    toasts: $("toasts"),
+  };
+
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) {
+    window.location.replace("index.html");
+    return;
+  }
+
+  let users = [];
+  let loading = true;
+  let loadError = "";
+  let leaving = false;
+
+  // ---------- API ----------
+
+  // The key is missing or no longer valid (e.g. the server restarted): back to sign in
+  function goToLogin() {
+    leaving = true;
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USERNAME_KEY);
+    window.location.href = "index.html";
+  }
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
+      ...options,
+      headers: { "Content-Type": "application/json", "x-api-key": token },
+    });
+    if (response.status === 401) {
+      goToLogin();
+      throw new Error("Your session has expired.");
     }
-    // The API key is missing or no longer valid (e.g. the server restarted): go back to login
-    function redirectToLogin() {
-      localStorage.removeItem('x-api-token');
-      window.location.href = "index.html";
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error((data && data.message) || `Request failed (${response.status})`);
+    }
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  // ---------- Helpers ----------
+
+  // "Jane Smith" -> "JS", "srinivasaimandi" -> "SR"
+  function initialsOf(name) {
+    const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return "?";
+    const second = parts.length > 1 ? parts[parts.length - 1][0] : parts[0][1] || "";
+    return (parts[0][0] + second).toUpperCase();
+  }
+
+  // A stable colour per person, so their avatar looks the same on every visit
+  function hueOf(text) {
+    let hue = 0;
+    for (const ch of String(text || "")) hue = (hue * 31 + ch.codePointAt(0)) % 360;
+    return hue;
+  }
+
+  function avatar(name, seed, extraClass = "") {
+    const span = document.createElement("span");
+    span.className = `avatar ${extraClass}`.trim();
+    span.setAttribute("aria-hidden", "true");
+    span.textContent = initialsOf(name);
+    span.style.setProperty("--hue", hueOf(seed));
+    return span;
+  }
+
+  function icon(className) {
+    const i = document.createElement("i");
+    i.className = className;
+    i.setAttribute("aria-hidden", "true");
+    return i;
+  }
+
+  function isProtected(user) {
+    return PROTECTED_USER_IDS.includes(Number(user.id));
+  }
+
+  // Matches name, email or username; also ignores spaces ("janesmith" finds "Jane Smith")
+  function matches(user, query) {
+    const haystack = `${user.name || ""} ${user.email || ""} ${user.username || ""}`.toLowerCase();
+    const compactQuery = query.replace(/\s+/g, "");
+    return haystack.includes(query) || (compactQuery && haystack.replace(/\s+/g, "").includes(compactQuery));
+  }
+
+  function toast(message, kind = "success") {
+    const item = document.createElement("div");
+    item.className = kind === "error" ? "toast is-error" : "toast";
+    item.setAttribute("role", "status");
+    const text = document.createElement("span");
+    text.textContent = message;
+    item.append(icon(kind === "error" ? "fas fa-circle-exclamation" : "fas fa-circle-check"), text);
+    el.toasts.appendChild(item);
+    setTimeout(() => {
+      item.classList.add("is-leaving");
+      setTimeout(() => item.remove(), 200);
+    }, 3200);
+  }
+
+  // ---------- Rendering ----------
+
+  // User data is only ever set with textContent, never innerHTML
+  function buildRow(user) {
+    const tr = document.createElement("tr");
+    tr.dataset.userId = user.id;
+
+    const userCell = document.createElement("td");
+    const wrap = document.createElement("div");
+    wrap.className = "user";
+    const textWrap = document.createElement("div");
+    textWrap.className = "user-text";
+    const name = document.createElement("div");
+    name.className = "user-name";
+    name.textContent = user.name;
+    const email = document.createElement("div");
+    email.className = "user-email";
+    email.textContent = user.email;
+    textWrap.append(name, email);
+    wrap.append(avatar(user.name, user.username || user.name), textWrap);
+    userCell.appendChild(wrap);
+
+    const usernameCell = document.createElement("td");
+    usernameCell.className = "col-username";
+    const username = document.createElement("span");
+    username.className = "username";
+    username.textContent = user.username;
+    usernameCell.appendChild(username);
+
+    const actionsCell = document.createElement("td");
+    actionsCell.className = "col-actions";
+    if (isProtected(user)) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.title = "This user can't be edited or deleted";
+      badge.setAttribute("aria-label", "Protected");
+      const badgeText = document.createElement("span");
+      badgeText.className = "badge-text";
+      badgeText.textContent = "Protected";
+      badge.append(icon("fas fa-lock"), badgeText);
+      actionsCell.appendChild(badge);
+    } else {
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "row-btn edit-btn";
+      editBtn.dataset.action = "edit";
+      editBtn.setAttribute("aria-label", `Edit ${user.name}`);
+      editBtn.title = "Edit";
+      editBtn.appendChild(icon("fas fa-pen"));
+
+      const deleteBtn = document.createElement("button");
+      deleteBtn.type = "button";
+      deleteBtn.className = "row-btn is-danger delete-btn";
+      deleteBtn.dataset.action = "delete";
+      deleteBtn.setAttribute("aria-label", `Delete ${user.name}`);
+      deleteBtn.title = "Delete";
+      deleteBtn.appendChild(icon("fas fa-trash-can"));
+
+      actionsCell.append(editBtn, deleteBtn);
     }
 
-    async function fetchUsers() {
-      const token = localStorage.getItem('x-api-token');
-      const errorMsg = document.getElementById('error-msg');
-      const table = document.getElementById('users-table');
-      if (!token) {
-        redirectToLogin();
-        return;
-      }
-      // Clear any message left over from an earlier action
-      errorMsg.style.display = "none";
-      try {
-        const response = await fetch('/api/users', {
-          method: 'GET',
-          headers: {
-            "Content-Type": "application/json",
-            'x-api-key': token
-          }
-        });
-        if (response.status === 401) {
-          redirectToLogin();
-          return;
-        }
-        if (response.status === 204) {
-          allUsers = [];
-          renderUsers(allUsers);
-          errorMsg.textContent = "No users found.";
-          errorMsg.style.display = "block";
-          return;
-        }
-        const users = await response.json();
-        if (Array.isArray(users) && users.length > 0) {
-          allUsers = users;
-          renderUsers(allUsers);
-          table.style.display = "";
-        } else {
-          allUsers = [];
-          renderUsers(allUsers);
-          errorMsg.textContent = "No users found.";
-          errorMsg.style.display = "block";
-        }
-      } catch (err) {
-        errorMsg.textContent = "Failed to fetch users.";
-        errorMsg.style.display = "block";
-      }
+    tr.append(userCell, usernameCell, actionsCell);
+    return tr;
+  }
+
+  function skeletonRow() {
+    const tr = document.createElement("tr");
+    tr.className = "skeleton-row";
+    tr.innerHTML = `
+      <td><div class="user"><span class="skeleton skeleton-circle"></span>
+        <div style="display:grid;gap:8px"><span class="skeleton" style="width:140px"></span><span class="skeleton" style="width:190px"></span></div></div></td>
+      <td class="col-username"><span class="skeleton" style="width:100px"></span></td>
+      <td class="col-actions"></td>`;
+    return tr;
+  }
+
+  function setState({ title, text, action } = {}) {
+    if (!title) {
+      el.state.hidden = true;
+      el.table.hidden = false;
+      return;
     }
-
-    // Static markup only: user data is never inserted as HTML (see textCell)
-    const LOCK_HTML = `
-      <span class="protected-user" title="This user can't be edited or deleted" aria-label="Protected user">
-        <i class="fas fa-lock"></i>
-      </span>`;
-    const ACTION_BUTTONS_HTML = `
-      <button class="edit-btn" title="Edit row" aria-label="Edit row">
-        <i class="fas fa-pen"></i>
-      </button>
-      <button class="delete-btn" title="Delete row" aria-label="Delete row">
-        <i class="fas fa-trash"></i>
-      </button>
-      <button class="save-btn" title="Save changes" aria-label="Save changes" style="display: none;">
-        Save
-      </button>
-      <button class="cancel-btn" title="Cancel editing" aria-label="Cancel editing" style="display: none;">
-        Cancel
-      </button>`;
-
-    function textCell(value) {
-      const td = document.createElement('td');
-      td.textContent = value == null ? "" : String(value);
-      return td;
+    el.table.hidden = true;
+    el.state.hidden = false;
+    el.stateTitle.textContent = title;
+    el.stateText.textContent = text || "";
+    el.stateAction.hidden = !action;
+    if (action) {
+      el.stateAction.textContent = action.label;
+      el.stateAction.onclick = action.onClick;
     }
+  }
 
-    function buildRow(user) {
-      const tr = document.createElement('tr');
-      // Row number is drawn by a CSS counter, so it stays 1, 2, 3...
-      // after deletes and searches. The real user ID is not shown; it
-      // lives on the action buttons' data-user-id for API calls.
-      const rowNumCell = document.createElement('td');
-      rowNumCell.className = "row-num";
-      tr.append(
-        rowNumCell,
-        textCell(user.name),
-        textCell(user.email),
-        textCell(user.username)
-      );
-      const actionCell = document.createElement('td');
-      actionCell.innerHTML = PROTECTED_USER_IDS.includes(Number(user.id))
-        ? LOCK_HTML
-        : ACTION_BUTTONS_HTML;
-      actionCell.querySelectorAll('button').forEach(button => {
-        button.dataset.userId = user.id;
+  function render() {
+    const listed = users.filter((user) => !HIDDEN_USER_IDS.includes(Number(user.id)));
+    const query = el.search.value.trim().toLowerCase();
+    const shown = query ? listed.filter((user) => matches(user, query)) : listed;
+
+    el.count.textContent = loading || loadError ? "" : String(listed.length);
+
+    if (loading) {
+      el.tbody.replaceChildren(skeletonRow(), skeletonRow(), skeletonRow(), skeletonRow());
+      setState();
+      return;
+    }
+    el.tbody.replaceChildren(...shown.map(buildRow));
+
+    if (loadError) {
+      setState({
+        title: "Couldn't load users",
+        text: loadError,
+        action: { label: "Try again", onClick: load },
       });
-      tr.appendChild(actionCell);
-      return tr;
-    }
-
-    // Searching re-draws the table, which would throw away unsaved edits,
-    // so the search box is locked while any row is being edited.
-    function updateSearchLock() {
-      const searchInput = document.getElementById('search-input');
-      const editing = !!document.querySelector('#users-table tbody .inline-input');
-      searchInput.disabled = editing;
-      searchInput.title = editing ? "Save or cancel your edit to search" : "";
-    }
-
-    function renderUsers(users) {
-      const tbody = document.querySelector('#users-table tbody');
-      tbody.innerHTML = "";
-      users.filter(user => String(user.id) !== "0").forEach(user => {
-        tbody.appendChild(buildRow(user));
+    } else if (listed.length === 0) {
+      setState({
+        title: "No users yet",
+        text: "Add a user, or reset the data to bring back the sample users.",
+        action: { label: "Add user", onClick: () => openUserDialog() },
       });
-      updateSearchLock();
+    } else if (shown.length === 0) {
+      setState({
+        title: "No matching users",
+        text: `Nothing matches “${el.search.value.trim()}”. Try a name, email or username.`,
+        action: { label: "Clear search", onClick: clearSearch },
+      });
+    } else {
+      setState();
     }
+  }
 
-    // Puts a row back to its saved (non-editing) state
-    function restoreRow(row, userId) {
-      const user = allUsers.find(u => String(u.id) === String(userId));
-      if (user) {
-        row.replaceWith(buildRow(user));
+  function clearSearch() {
+    el.search.value = "";
+    render();
+    el.search.focus();
+  }
+
+  async function load() {
+    loadError = "";
+    // Placeholders only on the first load; a refresh keeps the list in place
+    loading = users.length === 0;
+    el.refresh.classList.add("is-spinning");
+    render();
+    try {
+      const data = await api("/api/users");
+      users = Array.isArray(data) ? data : [];
+    } catch (error) {
+      if (!leaving) loadError = error.message || "Something went wrong.";
+    } finally {
+      loading = false;
+      el.refresh.classList.remove("is-spinning");
+      if (!leaving) render();
+    }
+  }
+
+  // ---------- Add / edit dialog ----------
+
+  let editingUser = null;
+
+  function showFormError(message, field) {
+    el.userError.textContent = message;
+    el.userError.hidden = false;
+    if (field) {
+      field.setAttribute("aria-invalid", "true");
+      field.focus();
+    }
+  }
+
+  function openUserDialog(user = null) {
+    editingUser = user;
+    el.userForm.reset();
+    el.userError.hidden = true;
+    Object.values(el.fields).forEach((field) => field.removeAttribute("aria-invalid"));
+
+    el.userTitle.textContent = user ? "Edit user" : "Add user";
+    el.userText.textContent = user ? `Update ${user.name}'s details.` : "They can sign in straight away.";
+    el.userSave.textContent = user ? "Save changes" : "Add user";
+    el.passwordHint.hidden = !user;
+    el.fields.password.placeholder = user ? "Unchanged" : "";
+    if (user) {
+      el.fields.name.value = user.name;
+      el.fields.email.value = user.email;
+      el.fields.username.value = user.username;
+    }
+    el.userDialog.showModal();
+    el.fields.name.focus();
+  }
+
+  el.userForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.userError.hidden = true;
+    Object.values(el.fields).forEach((field) => field.removeAttribute("aria-invalid"));
+
+    const values = {};
+    for (const [key, field] of Object.entries(el.fields)) values[key] = field.value.trim();
+
+    const required = editingUser ? ["name", "email", "username"] : ["name", "email", "username", "password"];
+    const missing = required.find((key) => !values[key]);
+    if (missing) {
+      showFormError(`${missing[0].toUpperCase()}${missing.slice(1)} is required.`, el.fields[missing]);
+      return;
+    }
+    if (!isValidEmail(values.email)) {
+      showFormError("Enter a valid email address.", el.fields.email);
+      return;
+    }
+    if (editingUser && !values.password) delete values.password;
+
+    el.userSave.disabled = true;
+    try {
+      if (editingUser) {
+        const updated = await api(`/api/users/${editingUser.id}`, { method: "PUT", body: JSON.stringify(values) });
+        users = users.map((user) => (user.id === updated.id ? updated : user));
+        toast(`Saved changes to ${updated.name}`);
       } else {
-        row.remove();
+        const created = await api("/api/users", { method: "POST", body: JSON.stringify(values) });
+        users.push(created);
+        toast(`Added ${created.name}`);
       }
-      updateSearchLock();
+      el.userDialog.close();
+      render();
+    } catch (error) {
+      if (!leaving) showFormError(error.message);
+    } finally {
+      el.userSave.disabled = false;
     }
+  });
 
-    // Filter function
-    function filterUsers(query) {
-      const q = query.toLowerCase().trim();
-      if (!q) {
-        renderUsers(allUsers);
-        return;
-      }
-      const qCompact = q.replace(/\s+/g, "");
-      const filtered = allUsers.filter(user => {
-        const name = String(user.name || "").toLowerCase();
-        const email = String(user.email || "").toLowerCase();
-        const username = String(user.username || "").toLowerCase();
-        const haystack = `${name} ${email} ${username}`;
-        const haystackCompact = haystack.replace(/\s+/g, "");
-        return (
-          haystack.includes(q) ||
-          (qCompact && haystackCompact.includes(qCompact))
-        );
-      });
-      renderUsers(filtered);
-    }
+  // ---------- Confirm dialog ----------
 
-    // Search listener
-    document.addEventListener('DOMContentLoaded', () => {
-      const searchInput = document.getElementById('search-input');
-      searchInput.addEventListener('input', (e) => {
-        filterUsers(e.target.value);
-      });
-
-      const addBtn = document.getElementById('add-btn');
-      const addModal = document.getElementById('add-user-modal');
-      const addForm = document.getElementById('add-user-form');
-      const addClose = document.getElementById('add-user-close');
-      const addCancel = document.getElementById('add-user-cancel');
-      const addError = document.getElementById('add-user-error');
-      const addSave = document.getElementById('add-user-save');
-      const addName = document.getElementById('add-name');
-      const addEmail = document.getElementById('add-email');
-      const addUsername = document.getElementById('add-username');
-      const addPassword = document.getElementById('add-password');
-
-      const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-
-      const openAddModal = () => {
-        addError.style.display = "none";
-        addForm.reset();
-        addModal.classList.add('is-open');
-        addModal.setAttribute('aria-hidden', 'false');
-        addName.focus();
-      };
-
-      const closeAddModal = () => {
-        addModal.classList.remove('is-open');
-        addModal.setAttribute('aria-hidden', 'true');
-      };
-
-      // Delete confirmation: resolves true if the user clicks Delete
-      const deleteModal = document.getElementById('delete-user-modal');
-      const deleteMessage = document.getElementById('delete-user-message');
-      const deleteConfirm = document.getElementById('delete-user-confirm');
-      const deleteCancel = document.getElementById('delete-user-cancel');
-      const deleteClose = document.getElementById('delete-user-close');
-      let resolveDelete = null;
-
-      const confirmDelete = (user) => {
-        deleteMessage.textContent = user
-          ? `Delete ${user.name} (${user.username})? This can't be undone.`
-          : "Delete this user? This can't be undone.";
-        deleteModal.classList.add('is-open');
-        deleteModal.setAttribute('aria-hidden', 'false');
-        deleteCancel.focus();
-        return new Promise(resolve => { resolveDelete = resolve; });
-      };
-
-      const closeDeleteModal = (confirmed) => {
-        deleteModal.classList.remove('is-open');
-        deleteModal.setAttribute('aria-hidden', 'true');
-        if (resolveDelete) {
-          resolveDelete(confirmed);
-          resolveDelete = null;
-        }
-      };
-
-      deleteConfirm.addEventListener('click', () => closeDeleteModal(true));
-      deleteCancel.addEventListener('click', () => closeDeleteModal(false));
-      deleteClose.addEventListener('click', () => closeDeleteModal(false));
-      deleteModal.addEventListener('click', (e) => {
-        if (e.target === deleteModal) closeDeleteModal(false);
-      });
-
-      addBtn.addEventListener('click', openAddModal);
-      addClose.addEventListener('click', closeAddModal);
-      addCancel.addEventListener('click', closeAddModal);
-      addModal.addEventListener('click', (e) => {
-        if (e.target === addModal) closeAddModal();
-      });
-
-      addEmail.addEventListener('input', () => {
-        const value = addEmail.value.trim();
-        if (value.length === 0 || isValidEmail(value)) {
-          addEmail.classList.remove('is-invalid');
-          addEmail.setCustomValidity("");
-        } else {
-          addEmail.classList.add('is-invalid');
-          addEmail.setCustomValidity("Invalid email address.");
-        }
-      });
-
-      document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        if (addModal.classList.contains('is-open')) {
-          closeAddModal();
-        } else if (deleteModal.classList.contains('is-open')) {
-          closeDeleteModal(false);
-        } else if (e.target.classList && e.target.classList.contains('inline-input')) {
-          const row = e.target.closest('tr');
-          const cancelBtn = row && row.querySelector('.cancel-btn');
-          if (cancelBtn) restoreRow(row, cancelBtn.dataset.userId);
-        }
-      });
-
-      addForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        addError.style.display = "none";
-
-        const payload = {
-          name: addName.value.trim(),
-          email: addEmail.value.trim(),
-          username: addUsername.value.trim(),
-          password: addPassword.value.trim()
-        };
-
-        if (!payload.name || !payload.email || !payload.username || !payload.password) {
-          addError.textContent = "Please fill out all fields.";
-          addError.style.display = "block";
-          return;
-        }
-
-        if (!isValidEmail(payload.email)) {
-          addEmail.classList.add('is-invalid');
-          addEmail.setCustomValidity("Invalid email address.");
-          addError.textContent = "Please enter a valid email address.";
-          addError.style.display = "block";
-          addEmail.focus();
-          return;
-        }
-
-        const token = localStorage.getItem('x-api-token');
-        addSave.disabled = true;
-        try {
-          const response = await fetch('/api/users', {
-            method: 'POST',
-            headers: {
-              "Content-Type": "application/json",
-              'x-api-key': token
-            },
-            body: JSON.stringify(payload)
-          });
-
-          if (response.status === 401) {
-            redirectToLogin();
-            return;
-          }
-          if (response.ok) {
-            closeAddModal();
-            await fetchUsers();
-            return;
-          }
-
-          let message = "Failed to add user.";
-          try {
-            const data = await response.json();
-            if (data && data.message) message = data.message;
-          } catch (_) {
-            // Ignore JSON parse errors
-          }
-
-          addError.textContent = message;
-          addError.style.display = "block";
-        } catch (err) {
-          addError.textContent = "Failed to add user.";
-          addError.style.display = "block";
-        } finally {
-          addSave.disabled = false;
-        }
-      });
-
-      const tbody = document.querySelector('#users-table tbody');
-      tbody.addEventListener('click', async (e) => {
-        const editBtn = e.target.closest('.edit-btn');
-        const deleteBtn = e.target.closest('.delete-btn');
-        const saveBtn = e.target.closest('.save-btn');
-        const cancelBtn = e.target.closest('.cancel-btn');
-        if (!editBtn && !deleteBtn && !saveBtn && !cancelBtn) return;
-
-        const errorMsg = document.getElementById('error-msg');
-        errorMsg.style.display = "none";
-
-        if (editBtn) {
-          const row = editBtn.closest('tr');
-          if (!row) return;
-          const cells = row.querySelectorAll('td');
-          const name = cells[1].textContent.trim();
-          const email = cells[2].textContent.trim();
-          const username = cells[3].textContent.trim();
-
-          const makeInput = (type, value) => {
-            const input = document.createElement('input');
-            input.className = "inline-input";
-            input.type = type;
-            input.value = value;
-            return input;
-          };
-          cells[1].replaceChildren(makeInput("text", name));
-          cells[2].replaceChildren(makeInput("email", email));
-          cells[3].replaceChildren(makeInput("text", username));
-
-          const actionCell = cells[4];
-          actionCell.querySelector('.edit-btn').style.display = "none";
-          actionCell.querySelector('.delete-btn').style.display = "none";
-          actionCell.querySelector('.save-btn').style.display = "inline-flex";
-          actionCell.querySelector('.cancel-btn').style.display = "inline-flex";
-          updateSearchLock();
-          cells[1].querySelector('input').focus();
-          return;
-        }
-
-        if (cancelBtn) {
-          const row = cancelBtn.closest('tr');
-          if (row) restoreRow(row, cancelBtn.dataset.userId);
-          return;
-        }
-
-        if (saveBtn) {
-          const row = saveBtn.closest('tr');
-          if (!row) return;
-          const userId = saveBtn.getAttribute('data-user-id');
-          const inputs = row.querySelectorAll('.inline-input');
-          const [nameInput, emailInput, usernameInput] = inputs;
-          const payload = {
-            name: nameInput.value.trim(),
-            email: emailInput.value.trim(),
-            username: usernameInput.value.trim()
-          };
-
-          const token = localStorage.getItem('x-api-token');
-          saveBtn.disabled = true;
-          try {
-            const response = await fetch(`/api/users/${userId}`, {
-              method: 'PUT',
-              headers: {
-                "Content-Type": "application/json",
-                'x-api-key': token
-              },
-              body: JSON.stringify(payload)
-            });
-
-            if (response.status === 401) {
-              redirectToLogin();
-              return;
-            }
-            if (response.ok) {
-              const updatedUser = await response.json();
-              allUsers = allUsers.map(user =>
-                String(user.id) === String(userId) ? updatedUser : user
-              );
-              restoreRow(row, userId);
-              return;
-            }
-
-            let message = "Failed to update user.";
-            try {
-              const data = await response.json();
-              if (data && data.message) message = data.message;
-            } catch (_) {
-              // Ignore JSON parse errors
-            }
-
-            errorMsg.textContent = message;
-            errorMsg.style.display = "block";
-          } catch (err) {
-            errorMsg.textContent = "Failed to update user.";
-            errorMsg.style.display = "block";
-          } finally {
-            saveBtn.disabled = false;
-          }
-          return;
-        }
-
-        if (deleteBtn) {
-          const userId = deleteBtn.getAttribute('data-user-id');
-          const user = allUsers.find(u => String(u.id) === String(userId));
-          if (!(await confirmDelete(user))) return;
-          const token = localStorage.getItem('x-api-token');
-          deleteBtn.disabled = true;
-          try {
-            const response = await fetch(`/api/users/${userId}`, {
-              method: 'DELETE',
-              headers: {
-                "Content-Type": "application/json",
-                'x-api-key': token
-              }
-            });
-
-            if (response.status === 401) {
-              redirectToLogin();
-              return;
-            }
-            if (response.status === 204) {
-              allUsers = allUsers.filter(user => String(user.id) !== String(userId));
-              const row = deleteBtn.closest('tr');
-              if (row) row.remove();
-              return;
-            }
-
-            let message = "Failed to delete user.";
-            try {
-              const data = await response.json();
-              if (data && data.message) message = data.message;
-            } catch (_) {
-              // Ignore JSON parse errors
-            }
-
-            errorMsg.textContent = message;
-            errorMsg.style.display = "block";
-          } catch (err) {
-            errorMsg.textContent = "Failed to delete user.";
-            errorMsg.style.display = "block";
-          } finally {
-            deleteBtn.disabled = false;
-          }
-        }
-      });
+  function confirmAction({ title, text, confirmLabel }) {
+    el.confirmTitle.textContent = title;
+    el.confirmText.textContent = text;
+    el.confirmOk.textContent = confirmLabel;
+    el.confirmDialog.returnValue = "";
+    el.confirmDialog.showModal();
+    $("confirm-cancel").focus();
+    return new Promise((resolve) => {
+      el.confirmDialog.addEventListener("close", () => resolve(el.confirmDialog.returnValue === "confirm"), { once: true });
     });
+  }
 
-    // Logout link clears token
-    document.getElementById('logout-link').addEventListener('click', async function (e) {
+  // ---------- Actions ----------
+
+  async function deleteUser(user) {
+    const ok = await confirmAction({
+      title: `Delete ${user.name}?`,
+      text: `${user.name} (${user.username}) will no longer be able to sign in. This can't be undone.`,
+      confirmLabel: "Delete user",
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/users/${user.id}`, { method: "DELETE" });
+      users = users.filter((u) => u.id !== user.id);
+      render();
+      toast(`Deleted ${user.name}`);
+    } catch (error) {
+      if (!leaving) toast(error.message, "error");
+    }
+  }
+
+  async function resetData() {
+    const ok = await confirmAction({
+      title: "Reset all data?",
+      text: "This replaces every user with the original sample users. Any changes you've made will be lost.",
+      confirmLabel: "Reset data",
+    });
+    if (!ok) return;
+    try {
+      await api("/api/users/reset-data", { method: "PUT" });
+      el.search.value = "";
+      await load();
+      if (!loadError) toast("Data reset to the sample users");
+    } catch (error) {
+      if (!leaving) toast(error.message, "error");
+    }
+  }
+
+  el.tbody.addEventListener("click", (e) => {
+    const button = e.target.closest("button[data-action]");
+    if (!button) return;
+    const id = Number(button.closest("tr").dataset.userId);
+    const user = users.find((u) => Number(u.id) === id);
+    if (!user) return;
+    if (button.dataset.action === "edit") openUserDialog(user);
+    if (button.dataset.action === "delete") deleteUser(user);
+  });
+
+  $("add-btn").addEventListener("click", () => openUserDialog());
+  $("reset-btn").addEventListener("click", resetData);
+  el.refresh.addEventListener("click", load);
+  el.search.addEventListener("input", render);
+
+  // Close buttons, and clicks on the dimmed backdrop
+  document.querySelectorAll("dialog").forEach((dialog) => {
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog || e.target.closest("[data-close]")) dialog.close();
+    });
+  });
+
+  // "/" jumps to search; Esc in search clears it
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const tag = (e.target.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || document.querySelector("dialog[open]")) return;
       e.preventDefault();
-      const token = localStorage.getItem('x-api-token');
-      try {
-        // Revoke the key on the server so it can't be reused
-        await fetch('/api/logout', { method: 'POST', headers: { 'x-api-key': token } });
-      } catch (_) {
-        // Log out locally even if the server can't be reached
-      }
-      localStorage.removeItem('x-api-token');
-      window.location.href = "index.html";
-    });
+      el.search.focus();
+    }
+  });
+  el.search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && el.search.value) {
+      e.preventDefault();
+      clearSearch();
+    }
+  });
 
-    document.getElementById('refresh-btn').addEventListener('click', function () {
-      document.getElementById('search-input').value = "";
-      fetchUsers();
-    });
+  $("logout-link").addEventListener("click", async () => {
+    try {
+      // Revoke the key on the server so it can't be reused
+      await fetch("/api/logout", { method: "POST", headers: { "x-api-key": token } });
+    } catch (_) {
+      // Sign out locally even if the server can't be reached
+    }
+    goToLogin();
+  });
 
-    document.getElementById('reset-btn').addEventListener('click', async function () {
-      const token = localStorage.getItem('x-api-token');
-      const errorMsg = document.getElementById('error-msg');
-      errorMsg.style.display = "none";
-      try {
-        const response = await fetch('/api/users/reset-data', {
-          method: 'PUT',
-          headers: {
-            "Content-Type": "application/json",
-            'x-api-key': token
-          }
-        });
+  // Who is signed in (saved by the login page)
+  const me = localStorage.getItem(USERNAME_KEY);
+  if (me) {
+    $("me-avatar").replaceWith(avatar(me, me, "avatar-sm"));
+    $("me-name").textContent = me;
+    $("me").hidden = false;
+  }
 
-        if (response.status === 401) {
-          redirectToLogin();
-          return;
-        }
-        if (response.ok) {
-          document.getElementById('search-input').value = "";
-          fetchUsers();
-          return;
-        }
-
-        let message = "Failed to reset data.";
-        try {
-          const data = await response.json();
-          if (data && data.message) message = data.message;
-        } catch (_) {
-          // Ignore JSON parse errors
-        }
-
-        errorMsg.textContent = message;
-        errorMsg.style.display = "block";
-      } catch (err) {
-        errorMsg.textContent = "Failed to reset data.";
-        errorMsg.style.display = "block";
-      }
-    });
-
-    // On page load
-    fetchUsers();
+  load();
+})();

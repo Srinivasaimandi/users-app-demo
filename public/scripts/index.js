@@ -1,71 +1,78 @@
+// Login page: signs in with POST /api/login and stores the API key.
 
-// UI link click handler
-document.getElementById("ui-link").addEventListener("click", function (e) {
+const DEMO_USERNAME = "srinivasaimandi";
+const DEMO_PASSWORD = "$test123#";
+
+const form = document.getElementById("login-form");
+const usernameInput = document.getElementById("username-id");
+const passwordInput = document.getElementById("password-id");
+const errorBox = document.getElementById("login-error");
+const submitButton = document.getElementById("login-btn");
+const togglePassword = document.getElementById("toggle-password");
+
+function showError(message) {
+  errorBox.textContent = message;
+  errorBox.hidden = false;
+}
+
+function clearError() {
+  errorBox.hidden = true;
+  usernameInput.removeAttribute("aria-invalid");
+  passwordInput.removeAttribute("aria-invalid");
+}
+
+// Show / hide the password
+togglePassword.addEventListener("click", () => {
+  const show = passwordInput.type === "password";
+  passwordInput.type = show ? "text" : "password";
+  togglePassword.setAttribute("aria-pressed", String(show));
+  togglePassword.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  togglePassword.querySelector("i").className = show ? "fas fa-eye-slash" : "fas fa-eye";
+});
+
+// Fill in the demo account
+document.getElementById("use-demo").addEventListener("click", () => {
+  usernameInput.value = DEMO_USERNAME;
+  passwordInput.value = DEMO_PASSWORD;
+  clearError();
+  submitButton.focus();
+});
+
+form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  document.getElementById("title-msg").style.display = "none";
-  // #links has Bootstrap's d-flex (display: flex !important), so a plain inline style can't hide it
-  document.getElementById("links").style.setProperty("display", "none", "important");
-  document.getElementById("login-credentials").style.display = "block";
-});
+  clearError();
 
-document.getElementById("back-arrow").addEventListener("click", function (e) {
-  e.preventDefault();
-  document.getElementById("title-msg").style.display = "";
-  document.getElementById("links").style.removeProperty("display");
-  document.getElementById("login-credentials").style.display = "none";
-});
+  const username = usernameInput.value.trim();
+  const password = passwordInput.value.trim();
+  if (!username || !password) {
+    if (!username) usernameInput.setAttribute("aria-invalid", "true");
+    if (!password) passwordInput.setAttribute("aria-invalid", "true");
+    showError("Enter your username and password.");
+    (username ? passwordInput : usernameInput).focus();
+    return;
+  }
 
-// Theme cycle on clicking "Users"
-const themeCycle = ["cool", "warm", "fresh"];
-const themeKey = "users-app-theme";
-const themeToggle = document.getElementById("theme-toggle");
-const storedTheme = localStorage.getItem(themeKey);
-let themeIndex = storedTheme ? Math.max(themeCycle.indexOf(storedTheme), 0) : 0;
-document.body.setAttribute("data-theme", themeCycle[themeIndex]);
-
-themeToggle.addEventListener("click", () => {
-  themeIndex = (themeIndex + 1) % themeCycle.length;
-  const nextTheme = themeCycle[themeIndex];
-  document.body.setAttribute("data-theme", nextTheme);
-  localStorage.setItem(themeKey, nextTheme);
-});
-
-// Login form handler
-document
-  .getElementById("login-form")
-  .addEventListener("submit", async function (e) {
-    e.preventDefault();
-    const username = document.getElementById("username-id").value.trim();
-    const password = document.getElementById("password-id").value.trim();
-    const errorMsg = document.getElementById("login-error");
-    const successMsg = document.getElementById("login-success");
-    errorMsg.style.display = "none";
-    successMsg.style.display = "none";
-    if (!username || !password) {
-      errorMsg.textContent = "Please enter both username and password.";
-      errorMsg.style.display = "block";
+  submitButton.disabled = true;
+  submitButton.textContent = "Signing in…";
+  try {
+    const response = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.apiKey) {
+      localStorage.setItem("x-api-token", data.apiKey);
+      // Shown in the users page header
+      localStorage.setItem("users-app-username", username);
+      window.location.href = "usersPage.html";
       return;
     }
-    try {
-      const response = await fetch("/api/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
-      const data = await response.json();
-      if (response.ok && data.apiKey) {
-        localStorage.setItem("x-api-token", data.apiKey);
-        successMsg.textContent = "Login successful! Redirecting...";
-        successMsg.style.display = "block";
-        setTimeout(() => {
-          window.location.href = "usersPage.html";
-        }, 1000);
-      } else {
-        errorMsg.textContent = data.message || "Login failed.";
-        errorMsg.style.display = "block";
-      }
-    } catch (err) {
-      errorMsg.textContent = "Network error. Please try again.";
-      errorMsg.style.display = "block";
-    }
-  });
+    showError(response.status === 401 ? "Incorrect username or password." : data.message || "Sign in failed.");
+    passwordInput.select();
+  } catch (err) {
+    showError("Couldn't reach the server. Check that it's running and try again.");
+  }
+  submitButton.disabled = false;
+  submitButton.textContent = "Sign in";
+});
