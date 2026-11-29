@@ -24,6 +24,14 @@ const PORT = Number(process.env.PORT) || 9899;
 // image, about 270 KB as base64), so allow more than the default 100 KB.
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+// Shareable page URLs: /users is the list, /users/:id one user's details
+app.get('/users', (req, res) => {
+    const query = req.originalUrl.slice(req.path.length);
+    res.redirect(`/usersPage.html${query}`);
+});
+app.get('/users/:id', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'userDetail.html'));
+});
 // Middleware: Set Content-Type header for all responses
 app.use((req, res, next) => {
     // Don't set JSON content-type for Swagger UI or its assets

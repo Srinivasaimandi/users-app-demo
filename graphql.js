@@ -13,6 +13,7 @@ const {
 } = require("./utils/userValidation");
 
 const User = require("./models/User");
+const { parseQuery, queryUsers } = require("./public/scripts/userQuery");
 
 // Profile fields are optional; see GET /api/options for the allowed values.
 // In updateUser, null clears role, country, dateOfBirth and avatar.
@@ -49,7 +50,11 @@ const typeDefs = gql`
   }
 
   type Query {
-    users: [User!]!
+    """
+    Same filters, sort and paging as GET /api/users,
+    e.g. users(role: "developer", sort: "-experience", page: 1, limit: 5)
+    """
+    users(q: String, role: String, status: String, country: String, sort: String, page: Int, limit: Int): [User!]!
     user(id: Int!): User
     searchUsers(name: String, email: String): [User!]!
     userCount: Int!
@@ -73,6 +78,8 @@ const typeDefs = gql`
       ${PROFILE_ARGS}
     ): User
     deleteUser(id: Int!): Boolean!
+    "Deletes all of them or none: a protected or missing id is an error. Returns the deleted ids."
+    deleteUsers(ids: [Int!]!): [Int!]!
     resetData: Boolean!
   }
 
@@ -87,9 +94,17 @@ const typeDefs = gql`
 
 const resolvers = {
   Query: {
-    users: (_, __, { workspace }) => {
-      const data = getData(workspace);
-      return data.users;
+    users: (_, args, { workspace }) => {
+      // Same rules as the REST query string, so numbers are passed as text
+      const params = {};
+      for (const [key, value] of Object.entries(args)) {
+        if (value !== null && value !== undefined) params[key] = String(value);
+      }
+      const { query, error } = parseQuery(params);
+      if (error) {
+        throw new UserInputError(error.message, { field: error.field });
+      }
+      return queryUsers(getData(workspace).users, query).users;
     },
     user: (_, { id }, { workspace }) => {
       const data = getData(workspace);
@@ -168,6 +183,24 @@ const resolvers = {
         saveData(workspace, data);
         return true;
       }
+    },
+    deleteUsers: (_, { ids }, { workspace }) => {
+      const uniqueIds = [...new Set(ids)];
+      if (uniqueIds.length === 0) {
+        throw new UserInputError("ids must not be empty", { field: "ids" });
+      }
+      const protectedIds = uniqueIds.filter((id) => PROTECTED_USER_IDS.includes(id));
+      if (protectedIds.length) {
+        throw new ForbiddenError(`User with id ${protectedIds.join(", ")} is restricted from deleting`);
+      }
+      const data = getData(workspace);
+      const missingIds = uniqueIds.filter((id) => !data.users.some((u) => u.id === id));
+      if (missingIds.length) {
+        throw new UserInputError(`Users not found: ${missingIds.join(", ")}`, { field: "ids" });
+      }
+      data.users = data.users.filter((u) => !uniqueIds.includes(u.id));
+      saveData(workspace, data);
+      return uniqueIds;
     },
     resetData: (_, __, { workspace }) => {
       try {

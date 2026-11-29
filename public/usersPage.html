@@ -57,9 +57,24 @@
           <input type="search" id="search-input" data-testid="search-input" class="input" placeholder="Search users" aria-label="Search by name, email or username" autocomplete="off" />
           <kbd class="kbd" aria-hidden="true">/</kbd>
         </div>
+        <div class="filters">
+          <select class="input select select-sm" id="role-filter" data-testid="role-filter" aria-label="Filter by role">
+            <option value="">All roles</option>
+          </select>
+          <select class="input select select-sm" id="status-filter" data-testid="status-filter" aria-label="Filter by status">
+            <option value="">All statuses</option>
+          </select>
+          <button type="button" class="btn btn-ghost btn-sm" id="clear-filters" data-testid="clear-filters" hidden>Clear</button>
+        </div>
         <div class="toolbar-actions">
           <button type="button" class="btn btn-ghost btn-icon" id="refresh-btn" data-testid="refresh-button" aria-label="Refresh" data-tooltip="Refresh">
             <i class="fas fa-rotate-right" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="import-btn" data-testid="import-button">
+            <i class="fas fa-file-arrow-up" aria-hidden="true"></i>Import
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="export-btn" data-testid="export-button">
+            <i class="fas fa-file-arrow-down" aria-hidden="true"></i>Export
           </button>
           <button type="button" class="btn btn-ghost btn-sm" id="reset-btn" data-testid="reset-data-button">
             <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>Reset data
@@ -67,12 +82,29 @@
         </div>
       </div>
 
+      <!-- Shown while rows are selected -->
+      <div class="bulk-bar" id="bulk-bar" data-testid="bulk-bar" role="region" aria-label="Selected users" hidden>
+        <span class="bulk-count" id="selected-count" data-testid="selected-count" aria-live="polite"></span>
+        <button type="button" class="btn btn-sm" id="bulk-export" data-testid="bulk-export-button">
+          <i class="fas fa-file-arrow-down" aria-hidden="true"></i>Export selected
+        </button>
+        <button type="button" class="btn btn-sm btn-danger-outline" id="bulk-delete" data-testid="bulk-delete-button">
+          <i class="fas fa-trash-can" aria-hidden="true"></i>Delete selected
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="clear-selection" data-testid="clear-selection">Clear selection</button>
+      </div>
+
       <table class="table" id="users-table" data-testid="users-table">
         <thead>
           <tr>
-            <th>User</th>
-            <th class="col-role">Role</th>
-            <th class="col-username">Username</th>
+            <th class="col-select">
+              <input type="checkbox" class="checkbox" id="select-all" data-testid="select-all-checkbox" aria-label="Select all users on this page" />
+            </th>
+            <th class="col-user" aria-sort="none"><button type="button" class="sort-btn" data-sort="name" data-testid="sort-name">User</button></th>
+            <th class="col-role" aria-sort="none"><button type="button" class="sort-btn" data-sort="role" data-testid="sort-role">Role</button></th>
+            <th class="col-status" aria-sort="none"><button type="button" class="sort-btn" data-sort="status" data-testid="sort-status">Status</button></th>
+            <th class="col-experience" aria-sort="none"><button type="button" class="sort-btn" data-sort="experience" data-testid="sort-experience">Experience</button></th>
+            <th class="col-username" aria-sort="none"><button type="button" class="sort-btn" data-sort="username" data-testid="sort-username">Username</button></th>
             <th class="col-actions"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
@@ -84,6 +116,23 @@
         <p class="state-title" id="state-title" data-testid="table-state-title"></p>
         <p class="state-text" id="state-text" data-testid="table-state-text"></p>
         <button type="button" class="btn btn-sm" id="state-action" data-testid="table-state-action" hidden></button>
+      </div>
+
+      <div class="table-foot" id="pagination" data-testid="pagination" hidden>
+        <p class="table-foot-summary" id="pagination-summary" data-testid="pagination-summary" aria-live="polite"></p>
+        <label class="page-size">
+          <span>Rows per page</span>
+          <select class="input select select-sm" id="page-size" data-testid="page-size-select"></select>
+        </label>
+        <nav class="pager" aria-label="Pagination">
+          <button type="button" class="btn btn-ghost btn-icon" id="page-prev" data-testid="page-prev" aria-label="Previous page">
+            <i class="fas fa-chevron-left" aria-hidden="true"></i>
+          </button>
+          <span class="pager-pages" id="page-buttons"></span>
+          <button type="button" class="btn btn-ghost btn-icon" id="page-next" data-testid="page-next" aria-label="Next page">
+            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          </button>
+        </nav>
       </div>
     </section>
 
@@ -233,6 +282,46 @@
     </form>
   </dialog>
 
+  <!-- Import users from a CSV file -->
+  <dialog class="dialog" id="import-dialog" data-testid="import-dialog" aria-labelledby="import-title" aria-describedby="import-text">
+    <form class="dialog-inner" id="import-form" data-testid="import-form" novalidate>
+      <div class="dialog-head">
+        <div>
+          <h2 class="dialog-title" id="import-title">Import users</h2>
+          <p class="dialog-text" id="import-text">Add users from a CSV file. If any row has a problem, nothing is imported.</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" data-close data-testid="import-dialog-close" aria-label="Close">
+          <i class="fas fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <div class="alert alert-block" id="import-error" data-testid="import-error" role="alert" hidden>
+        <p id="import-error-message" data-testid="import-error-message"></p>
+        <ul class="alert-list" id="import-error-rows" data-testid="import-error-rows"></ul>
+      </div>
+
+      <div class="dropzone" id="import-dropzone" data-testid="import-dropzone">
+        <span class="dropzone-icon" aria-hidden="true"><i class="fas fa-file-csv"></i></span>
+        <div class="dropzone-text">
+          <p><button type="button" class="link-btn" id="import-browse" data-testid="import-browse">Choose a CSV file</button> or drag one here</p>
+          <p class="hint" id="import-file-name" data-testid="import-file-name">Up to 500 users, 1 MB</p>
+        </div>
+        <input class="sr-only" id="import-file" data-testid="import-file-input" type="file" accept=".csv,text/csv" aria-label="CSV file" aria-describedby="import-file-name" tabindex="-1" />
+      </div>
+      <p class="hint import-help">
+        Columns: <code>name</code>, <code>email</code>, <code>username</code>, <code>password</code>, and optionally
+        <code>role</code>, <code>country</code>, <code>status</code>, <code>skills</code> (separated by <code>;</code>),
+        <code>dateOfBirth</code>, <code>experience</code>, <code>bio</code>.
+        <a href="/samples/users-sample.csv" download="users-sample.csv" data-testid="import-sample-link">Download a sample file</a>
+      </p>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-close data-testid="import-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="import-submit" data-testid="import-submit" disabled>Import</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Confirmation for delete and reset -->
   <dialog class="dialog" id="confirm-dialog" data-testid="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <form class="dialog-inner" method="dialog">
@@ -248,6 +337,8 @@
   <div class="toasts" id="toasts" data-testid="toasts" aria-live="polite"></div>
 
   <script src="./scripts/userOptions.js"></script>
+  <script src="./scripts/userQuery.js"></script>
+  <script src="./scripts/app.js"></script>
   <script src="./scripts/usersPage.js"></script>
 </body>
 

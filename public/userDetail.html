@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>User · Users App</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Ccircle cx='16' cy='12.5' r='4.5' fill='white'/%3E%3Cpath d='M8 25c1.2-4.4 4.3-6.5 8-6.5s6.8 2.1 8 6.5' fill='white'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <!-- Served at /users/:id, so every path here is absolute -->
+  <link rel="stylesheet" href="/styles/app.css" />
+  <script src="/scripts/theme.js"></script>
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="logo" href="/usersPage.html" data-testid="logo">
+        <span class="logo-mark" aria-hidden="true"><i class="fas fa-user"></i></span>
+        <span>Users App</span>
+      </a>
+      <nav class="topnav" aria-label="Main">
+        <a class="topnav-link is-active" href="/usersPage.html" data-testid="nav-users">Users</a>
+        <a class="topnav-link" href="/api-docs/" data-testid="nav-api-docs" target="_blank">API docs <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+        <a class="topnav-link" href="/graphql" data-testid="nav-graphql" target="_blank">GraphQL <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+      </nav>
+      <div class="topbar-right">
+        <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle data-testid="theme-toggle" aria-label="Switch to dark theme" aria-pressed="false">
+          <i class="fas fa-moon" aria-hidden="true"></i>
+        </button>
+        <span class="me" id="me" data-testid="current-user" hidden>
+          <span class="avatar avatar-sm" id="me-avatar" aria-hidden="true"></span>
+          <span class="me-name" id="me-name" data-testid="current-user-name"></span>
+        </span>
+        <button type="button" class="btn btn-sm" id="logout-link" data-testid="logout-button">Log out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container page page-narrow">
+    <a class="back-link" id="back-link" href="/usersPage.html" data-testid="back-link">
+      <i class="fas fa-arrow-left" aria-hidden="true"></i>All users
+    </a>
+
+    <div class="card detail-loading" id="detail-loading" data-testid="detail-loading" aria-busy="true" aria-label="Loading user">
+      <span class="skeleton skeleton-circle"></span>
+      <div style="display:grid;gap:10px"><span class="skeleton" style="width:180px"></span><span class="skeleton" style="width:240px"></span></div>
+    </div>
+
+    <div class="card state" id="detail-state" data-testid="detail-state" hidden>
+      <span class="state-icon" aria-hidden="true"><i class="fas fa-user-slash"></i></span>
+      <p class="state-title" id="detail-state-title" data-testid="detail-state-title"></p>
+      <p class="state-text" id="detail-state-text" data-testid="detail-state-text"></p>
+      <a class="btn btn-sm" href="/usersPage.html" data-testid="detail-state-action">Back to all users</a>
+    </div>
+
+    <article id="user-detail" data-testid="user-detail" hidden>
+      <div class="detail-head">
+        <span class="avatar avatar-xl" id="detail-avatar" data-testid="detail-avatar" aria-hidden="true"></span>
+        <div class="detail-title">
+          <h1 class="page-title" id="detail-name" data-testid="detail-name"></h1>
+          <p class="page-sub" id="detail-email" data-testid="detail-email"></p>
+        </div>
+        <div class="detail-actions" id="detail-actions">
+          <a class="btn btn-sm" id="detail-edit" data-testid="detail-edit-button">
+            <i class="fas fa-pen" aria-hidden="true"></i>Edit
+          </a>
+          <button type="button" class="btn btn-sm btn-danger-outline" id="detail-delete" data-testid="detail-delete-button">
+            <i class="fas fa-trash-can" aria-hidden="true"></i>Delete
+          </button>
+        </div>
+        <span class="badge" id="detail-protected" data-testid="detail-protected-badge" title="This user can't be edited or deleted" hidden>
+          <i class="fas fa-lock" aria-hidden="true"></i>Protected
+        </span>
+      </div>
+
+      <section class="card" aria-labelledby="detail-account-title">
+        <h2 class="card-title" id="detail-account-title">Account</h2>
+        <dl class="detail-list">
+          <div><dt>User ID</dt><dd id="detail-id" data-testid="detail-id"></dd></div>
+          <div><dt>Username</dt><dd class="username" id="detail-username" data-testid="detail-username"></dd></div>
+          <div><dt>Status</dt><dd><span class="status" id="detail-status" data-testid="detail-status"></span></dd></div>
+        </dl>
+      </section>
+
+      <section class="card" aria-labelledby="detail-profile-title">
+        <h2 class="card-title" id="detail-profile-title">Profile</h2>
+        <dl class="detail-list">
+          <div><dt>Role</dt><dd id="detail-role" data-testid="detail-role"></dd></div>
+          <div><dt>Country</dt><dd id="detail-country" data-testid="detail-country"></dd></div>
+          <div><dt>Date of birth</dt><dd id="detail-dob" data-testid="detail-dob"></dd></div>
+          <div><dt>Experience</dt><dd id="detail-experience" data-testid="detail-experience"></dd></div>
+          <div><dt>Skills</dt><dd><span class="chips" id="detail-skills" data-testid="detail-skills"></span></dd></div>
+          <div><dt>Bio</dt><dd class="detail-bio" id="detail-bio" data-testid="detail-bio"></dd></div>
+        </dl>
+      </section>
+    </article>
+
+    <p class="page-foot" data-testid="workspace-info" hidden>
+      Workspace <code id="workspace-id" data-testid="workspace-id"></code>
+      · your own copy of the data · resets when the server restarts
+    </p>
+  </main>
+
+  <!-- Confirmation for delete -->
+  <dialog class="dialog" id="confirm-dialog" data-testid="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <form class="dialog-inner" method="dialog">
+      <h2 class="dialog-title" id="confirm-title" data-testid="confirm-title"></h2>
+      <p class="dialog-text" id="confirm-text" data-testid="confirm-message"></p>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel" id="confirm-cancel" data-testid="confirm-cancel">Cancel</button>
+        <button class="btn btn-danger" value="confirm" id="confirm-ok" data-testid="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts" data-testid="toasts" aria-live="polite"></div>
+
+  <script src="/scripts/userOptions.js"></script>
+  <script src="/scripts/app.js"></script>
+  <script src="/scripts/userDetail.js"></script>
+</body>
+
+</html>

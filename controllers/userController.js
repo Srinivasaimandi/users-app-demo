@@ -4,6 +4,8 @@
 
 const { getData, saveData, resetData } = require("../utils/dataUtils");
 const User = require("../models/User");
+const { parseQuery, queryUsers } = require("../public/scripts/userQuery");
+const { usersToCsv, csvToUsers } = require("../utils/csv");
 const {
   PROTECTED_USER_IDS,
   validateNewUser,
@@ -13,13 +15,30 @@ const {
   nextUserId,
 } = require("../utils/userValidation");
 
+/**
+ * Lists users, optionally filtered, sorted and paged
+ * (?q=&role=&status=&country=&sort=&page=&limit=; see public/scripts/userQuery.js).
+ * The body is always an array of users. X-Total-Count is the number of
+ * matches before paging; paged requests also get X-Page, X-Limit and X-Total-Pages.
+ */
 exports.getAllUsers = (req, res) => {
   try {
+    const { query, error } = parseQuery(req.query);
+    if (error) {
+      return res.status(400).json(error);
+    }
     const data = getData(req.workspace);
-    if (data.users && data.users.length > 0) {
-      res.status(200).json(data.users.map(User.toPublic));
+    const result = queryUsers(data.users, query);
+    res.setHeader("X-Total-Count", String(result.total));
+    if (result.limit !== null) {
+      res.setHeader("X-Page", String(result.page));
+      res.setHeader("X-Limit", String(result.limit));
+      res.setHeader("X-Total-Pages", String(result.totalPages));
+    }
+    if (result.users.length > 0) {
+      res.status(200).json(result.users.map(User.toPublic));
     } else {
-      // No Content
+      // No Content: no users, nothing matches, or a page past the end
       res.status(204).json([]);
     }
   } catch (error) {
@@ -185,4 +204,120 @@ exports.resetData = (req, res) => {
       .status(500)
       .json({ message: "Failed to reset data.", error: error.message });
   }
+};
+
+// ---------- Bulk delete ----------
+
+/**
+ * Deletes several users at once. Body: { ids: [1, 2] }.
+ * All or nothing: if any id is protected or missing, nothing is deleted.
+ */
+exports.bulkDeleteUsers = (req, res) => {
+  const ids = req.body && req.body.ids;
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return res
+      .status(400)
+      .json({ field: "ids", message: "ids must be a non-empty array of user ids" });
+  }
+  if (!ids.every((id) => Number.isInteger(id) && id >= 0)) {
+    return res
+      .status(400)
+      .json({ field: "ids", message: "Every id must be a whole number" });
+  }
+  const uniqueIds = [...new Set(ids)];
+  const protectedIds = uniqueIds.filter((id) => PROTECTED_USER_IDS.includes(id));
+  if (protectedIds.length) {
+    return res.status(403).json({
+      field: "ids",
+      message: `User${protectedIds.length > 1 ? "s" : ""} with id ${protectedIds.join(", ")} ${protectedIds.length > 1 ? "are" : "is"} restricted from deleting`,
+    });
+  }
+  const data = getData(req.workspace);
+  const missingIds = uniqueIds.filter((id) => !data.users.some((user) => user.id === id));
+  if (missingIds.length) {
+    return res.status(404).json({
+      field: "ids",
+      message: `User${missingIds.length > 1 ? "s" : ""} not found: ${missingIds.join(", ")}`,
+    });
+  }
+  data.users = data.users.filter((user) => !uniqueIds.includes(user.id));
+  saveData(req.workspace, data);
+  res.status(200).json({ deleted: uniqueIds, count: uniqueIds.length });
+};
+
+// ---------- CSV export / import ----------
+
+// "3,5,9" -> [3, 5, 9]; null if not given; undefined if malformed
+function parseIdList(value) {
+  if (value === undefined) return null;
+  if (typeof value !== "string" || !/^\s*\d+(\s*,\s*\d+)*\s*$/.test(value)) return undefined;
+  return value.split(",").map((id) => Number(id.trim()));
+}
+
+/**
+ * Downloads users as a CSV file. Takes the same filters and sort as
+ * GET /users, plus ids=1,2,3 to export only those users.
+ */
+exports.exportUsers = (req, res) => {
+  const { query, error } = parseQuery(req.query);
+  if (error) {
+    return res.status(400).json(error);
+  }
+  const ids = parseIdList(req.query.ids);
+  if (ids === undefined) {
+    return res
+      .status(400)
+      .json({ field: "ids", message: "ids must be a comma-separated list of user ids, e.g. ids=1,2,3" });
+  }
+  const data = getData(req.workspace);
+  const users = ids ? data.users.filter((user) => ids.includes(user.id)) : data.users;
+  const result = queryUsers(users, query);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="users.csv"');
+  res.setHeader("X-Total-Count", String(result.users.length));
+  res.status(200).send(usersToCsv(result.users));
+};
+
+/**
+ * Adds users from a CSV file sent as the request body (Content-Type: text/csv).
+ * All or nothing: every row is checked like POST /users, and if any row
+ * fails, nothing is added and every failing row is listed.
+ */
+exports.importUsers = (req, res) => {
+  if (typeof req.body !== "string") {
+    return res
+      .status(415)
+      .json({ field: null, message: "Send the CSV file as the request body with Content-Type: text/csv" });
+  }
+  const { rows, error } = csvToUsers(req.body);
+  if (error) {
+    return res.status(400).json(error);
+  }
+  const data = getData(req.workspace);
+  const added = [];
+  const errors = [];
+  for (const { row, user: fields, error: rowError } of rows) {
+    if (rowError) {
+      errors.push({ row, ...rowError });
+      continue;
+    }
+    const user = new User({ ...pickUserUpdates(fields), id: nextUserId(data) });
+    // Rows already accepted count as existing, so duplicates inside the file are caught
+    const validationError = validateNewUser(data.users, user);
+    if (validationError) {
+      errors.push({ row, ...validationError });
+      continue;
+    }
+    data.users.push(user);
+    added.push(user);
+  }
+  if (errors.length) {
+    return res.status(400).json({
+      field: null,
+      message: `${errors.length} row${errors.length > 1 ? "s have" : " has"} errors; no users were imported`,
+      errors,
+    });
+  }
+  saveData(req.workspace, data);
+  res.status(201).json({ imported: added.length, users: added.map(User.toPublic) });
 };

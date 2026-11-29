@@ -4,6 +4,9 @@
 
 const swaggerJSDoc = require("swagger-jsdoc");
 const { ROLES, STATUSES, SKILLS, LIMITS, valuesOf } = require("./public/scripts/userOptions");
+const { SORT_FIELDS, NO_ROLE } = require("./public/scripts/userQuery");
+
+const sortValues = Object.keys(SORT_FIELDS).flatMap((field) => [field, `-${field}`]);
 
 // Profile fields: optional on create; any not given get their default
 const profileProperties = {
@@ -112,6 +115,25 @@ const options = {
           type: "object",
           properties: { id: { type: "integer" }, ...accountProperties, ...profileProperties },
         },
+        ImportError: {
+          type: "object",
+          properties: {
+            message: { type: "string", example: "2 rows have errors; no users were imported" },
+            field: { type: "string", nullable: true, example: null },
+            errors: {
+              type: "array",
+              description: "One entry per failing row (missing when the file as a whole can't be read)",
+              items: {
+                type: "object",
+                properties: {
+                  row: { type: "integer", example: 3, description: "Row number; the header is row 1" },
+                  field: { type: "string", nullable: true, example: "email" },
+                  message: { type: "string", example: "Email ann@example.com already exists" },
+                },
+              },
+            },
+          },
+        },
         ValidationError: {
           type: "object",
           properties: {
@@ -121,6 +143,35 @@ const options = {
         },
       },
       parameters: {
+        ListQ: {
+          in: "query",
+          name: "q",
+          schema: { type: "string" },
+          description: "Text in the name, email or username, ignoring case (and spaces)",
+        },
+        ListRole: {
+          in: "query",
+          name: "role",
+          schema: { type: "string", enum: [...valuesOf(ROLES), NO_ROLE] },
+          description: `Only users with this role; "${NO_ROLE}" for users without one`,
+        },
+        ListStatus: {
+          in: "query",
+          name: "status",
+          schema: { type: "string", enum: valuesOf(STATUSES) },
+        },
+        ListCountry: {
+          in: "query",
+          name: "country",
+          schema: { type: "string", example: "IN" },
+          description: "Country code",
+        },
+        ListSort: {
+          in: "query",
+          name: "sort",
+          schema: { type: "string", enum: sortValues },
+          description: 'Field to sort by; "-" in front for descending (e.g. -experience). Default: id',
+        },
         Workspace: {
           in: "header",
           name: "x-workspace",
