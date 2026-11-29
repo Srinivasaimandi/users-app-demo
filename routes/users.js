@@ -10,11 +10,58 @@ const userController = require('../controllers/userController');
  * @swagger
  * /users:
  *   get:
- *     summary: Get all users
+ *     summary: List users, optionally filtered, sorted and paged
+ *     description: >
+ *       Without parameters, returns every user in id order. The body is always an array;
+ *       X-Total-Count gives the number of matching users before paging. Sending page or
+ *       limit turns paging on (the other defaults to page 1 / limit 10) and adds the
+ *       X-Page, X-Limit and X-Total-Pages headers. Text sorts ignore case; empty values
+ *       (no role, no country) always sort last; ties keep id order.
  *     tags: [Users]
+ *     parameters:
+ *       - $ref: '#/components/parameters/ListQ'
+ *       - $ref: '#/components/parameters/ListRole'
+ *       - $ref: '#/components/parameters/ListStatus'
+ *       - $ref: '#/components/parameters/ListCountry'
+ *       - $ref: '#/components/parameters/ListSort'
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *         description: Page number, from 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 100
+ *         description: Users per page (default 10 when paging)
  *     responses:
  *       200:
- *         description: List of all users
+ *         description: The matching users (this page only, when paged)
+ *         headers:
+ *           X-Total-Count:
+ *             schema:
+ *               type: integer
+ *             description: Matching users before paging
+ *           X-Page:
+ *             schema:
+ *               type: integer
+ *           X-Limit:
+ *             schema:
+ *               type: integer
+ *           X-Total-Pages:
+ *             schema:
+ *               type: integer
+ *       204:
+ *         description: No users match, or the page is past the end
+ *       400:
+ *         description: Invalid parameter (field names it)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationError'
  */
 router.get('/', userController.getAllUsers);
 
@@ -141,6 +188,132 @@ router.put('/reset-data', userController.resetData);
  *               $ref: '#/components/schemas/ValidationError'
  */
 router.post('/bulk', userController.bulkAddUsers);
+
+/**
+ * @swagger
+ * /users/bulk-delete:
+ *   post:
+ *     summary: Delete several users
+ *     description: All or nothing. If any id is protected or doesn't exist, no user is deleted.
+ *     tags: [Users]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [ids]
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 items:
+ *                   type: integer
+ *                 example: [4, 5]
+ *     responses:
+ *       200:
+ *         description: Users deleted
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 deleted:
+ *                   type: array
+ *                   items:
+ *                     type: integer
+ *                 count:
+ *                   type: integer
+ *       400:
+ *         description: ids is missing, empty or not all whole numbers
+ *       403:
+ *         description: An id is a protected user (admin, id 0, and srinivasaimandi, id 3)
+ *       404:
+ *         description: An id doesn't exist; the message lists them
+ */
+router.post('/bulk-delete', userController.bulkDeleteUsers);
+
+/**
+ * @swagger
+ * /users/export:
+ *   get:
+ *     summary: Download users as a CSV file
+ *     description: >
+ *       Same filters and sort as GET /users. Columns: id, name, email, username, role, country,
+ *       status, skills (separated by ";"), dateOfBirth, experience, bio. Passwords and avatars
+ *       are not exported. Values starting with =, +, - or @ get a ' in front so spreadsheet
+ *       apps don't run them as formulas.
+ *     tags: [Users]
+ *     parameters:
+ *       - $ref: '#/components/parameters/ListQ'
+ *       - $ref: '#/components/parameters/ListRole'
+ *       - $ref: '#/components/parameters/ListStatus'
+ *       - $ref: '#/components/parameters/ListCountry'
+ *       - $ref: '#/components/parameters/ListSort'
+ *       - in: query
+ *         name: ids
+ *         schema:
+ *           type: string
+ *         example: 1,2,4
+ *         description: Only these users
+ *     responses:
+ *       200:
+ *         description: CSV file (Content-Disposition attachment; filename users.csv)
+ *         content:
+ *           text/csv:
+ *             schema:
+ *               type: string
+ *       400:
+ *         description: Invalid parameter
+ */
+router.get('/export', userController.exportUsers);
+
+/**
+ * @swagger
+ * /users/import:
+ *   post:
+ *     summary: Add users from a CSV file
+ *     description: >
+ *       Send the file as the body with Content-Type text/csv. The header row needs name, email,
+ *       username and password; role, country, status, skills (separated by ";"), dateOfBirth,
+ *       experience and bio are optional, and an id column is ignored. Each row is checked like
+ *       POST /users. All or nothing: if any row fails, no user is added and every failing row is
+ *       listed (row 1 is the header). At most 500 users per file.
+ *     tags: [Users]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         text/csv:
+ *           schema:
+ *             type: string
+ *             example: "name,email,username,password,role\nAnn Lee,ann@example.com,annlee,secret1,developer\n"
+ *     responses:
+ *       201:
+ *         description: Users added
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 imported:
+ *                   type: integer
+ *                 users:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/User'
+ *       400:
+ *         description: The file can't be read, or rows have errors (listed in errors)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ImportError'
+ *       415:
+ *         description: The body wasn't sent as text/csv
+ */
+router.post(
+  '/import',
+  express.text({ type: ['text/csv', 'text/plain', 'application/csv'], limit: '1mb' }),
+  userController.importUsers
+);
 
 /**
  * @swagger

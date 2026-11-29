@@ -35,6 +35,10 @@ This repository contains demo users app developed to server the automation purpo
 - Every element a test needs has a stable `data-testid`; the list is in the developer guide (`docs/index.html`, *Automating the app*).
 - The Add/Edit user form has one of each kind of control: a native dropdown, a searchable custom dropdown, radios, checkboxes, a date picker, a slider, a textarea with a character counter and a file upload with drag and drop. The guide shows how to drive each one in Playwright and Selenium.
 - Forms are validated in the browser (errors under each field) and again on the server (error banner at the top).
+- The users table can be sorted by clicking a column header, filtered by role and status, and paged (5, 10, 25 or 50 rows). Rows can be selected (one by one or the whole page) to export or delete them together. **Export** downloads `users.csv`; **Import** uploads a CSV file (there is a sample at `/samples/users-sample.csv`).
+- Every view has its own URL: `/usersPage.html?role=developer&sort=-experience&page=2&limit=5`, and `/users/4` is user 4's detail page.
+- The API does the same: `GET /api/users?q=&role=&status=&country=&sort=&page=&limit=` (the total is in the `X-Total-Count` header), `POST /api/users/bulk-delete`, `GET /api/users/export` and `POST /api/users/import`. GraphQL's `users` query takes the same arguments, and `deleteUsers` deletes several users.
+- Need more rows? `POST /api/test/seed` with `{"keepSampleUsers": true, "generate": 40}` adds 40 made-up users.
 - `GET /api/health` returns 200 once the server is ready. Set `PORT` to run on another port.
 
 

@@ -1,0 +1,6 @@
+name,email,username,password,role,country,status,skills,dateOfBirth,experience,bio
+Amara Okoye,amara.okoye@example.com,amara.okoye,Password1!,developer,NG,active,javascript;typescript,1993-04-12,8,Builds the checkout service.
+Lukas Weber,lukas.weber@example.com,lukas.weber,Password1!,qa-engineer,DE,active,java;selenium;api-testing,1990-11-02,11,"Automates everything, twice."
+Mei Tanaka,mei.tanaka@example.com,mei.tanaka,Password1!,designer,JP,invited,,1998-07-23,3,
+Rahul Verma,rahul.verma@example.com,rahul.verma,Password1!,product-manager,IN,active,sql,1987-01-30,14,
+Sofia Rossi,sofia.rossi@example.com,sofia.rossi,Password1!,,IT,suspended,python;playwright,2001-09-15,1,No role yet.

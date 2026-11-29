@@ -1,26 +1,35 @@
-// Users page: lists users and lets you add, edit and delete them.
+// Users page: a table of users with search, filters, sorting, paging, row
+// selection, bulk delete, CSV export and import, plus the add/edit dialog.
 (() => {
-  // Must match PROTECTED_USER_IDS in utils/userValidation.js (admin, srinivasaimandi)
-  const PROTECTED_USER_IDS = [0, 3];
-  // The admin user is never listed
-  const HIDDEN_USER_IDS = [0];
-  const TOKEN_KEY = "x-api-token";
-  const USERNAME_KEY = "users-app-username";
-  // Set by the sign-in page; the server also remembers it for the login key
-  const WORKSPACE_KEY = "users-app-workspace";
+  if (!window.App.initPage()) return;
+  const { $, api, toast, hueOf, initialsOf, isProtected, icon } = window.App;
+  const { ROLES, STATUSES, labelOf } = window.UserOptions;
+  const Query = window.UserQuery;
   // Same rule as utils/userValidation.js
   const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
-  const $ = (id) => document.getElementById(id);
   const el = {
     count: $("user-count"),
     search: $("search-input"),
+    roleFilter: $("role-filter"),
+    statusFilter: $("status-filter"),
+    clearFilters: $("clear-filters"),
     table: $("users-table"),
     tbody: document.querySelector("#users-table tbody"),
+    selectAll: $("select-all"),
+    bulkBar: $("bulk-bar"),
+    selectedCount: $("selected-count"),
+    exportBtn: $("export-btn"),
     state: $("table-state"),
     stateTitle: $("state-title"),
     stateText: $("state-text"),
     stateAction: $("state-action"),
+    pagination: $("pagination"),
+    pageSummary: $("pagination-summary"),
+    pageSize: $("page-size"),
+    pageButtons: $("page-buttons"),
+    pagePrev: $("page-prev"),
+    pageNext: $("page-next"),
     refresh: $("refresh-btn"),
     userDialog: $("user-dialog"),
     userForm: $("user-form"),
@@ -39,65 +48,29 @@
       experience: $("user-experience"),
       bio: $("user-bio"),
     },
-    confirmDialog: $("confirm-dialog"),
-    confirmTitle: $("confirm-title"),
-    confirmText: $("confirm-text"),
-    confirmOk: $("confirm-ok"),
-    toasts: $("toasts"),
   };
-
-  const token = localStorage.getItem(TOKEN_KEY);
-  if (!token) {
-    window.location.replace("index.html");
-    return;
-  }
 
   let users = [];
   let loading = true;
   let loadError = "";
-  let leaving = false;
+  const isLeaving = () => window.App.isLeaving();
 
-  // ---------- API ----------
+  // What the table shows. Kept in the URL (?q=&role=&status=&sort=&page=&limit=)
+  // so tests and bookmarks can open any view directly.
+  const view = {
+    q: "",
+    role: "",
+    status: "",
+    sort: null, // { field, descending }
+    page: 1,
+    limit: Query.DEFAULT_PAGE_SIZE,
+  };
+  // Ids of the selected rows; kept while paging and sorting
+  const selected = new Set();
 
-  // The key is missing or no longer valid (e.g. the server restarted): back to sign in
-  function goToLogin() {
-    leaving = true;
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USERNAME_KEY);
-    window.location.href = "index.html";
-  }
+  // ---------- URL ----------
 
-  async function api(path, options = {}) {
-    const headers = { "Content-Type": "application/json", "x-api-key": token };
-    const workspace = localStorage.getItem(WORKSPACE_KEY);
-    if (workspace) headers["x-workspace"] = workspace;
-    const response = await fetch(path, { ...options, headers });
-    showWorkspace(response.headers.get("x-workspace"));
-    if (response.status === 401) {
-      goToLogin();
-      throw new Error("Your session has expired.");
-    }
-    if (!response.ok) {
-      const data = await response.json().catch(() => null);
-      const error = new Error((data && data.message) || `Request failed (${response.status})`);
-      // Validation errors name the field at fault
-      error.field = data && data.field;
-      throw error;
-    }
-    const text = await response.text();
-    return text ? JSON.parse(text) : null;
-  }
-
-  // ---------- Helpers ----------
-
-  function showWorkspace(workspace) {
-    if (!workspace) return;
-    $("workspace-id").textContent = workspace;
-    document.querySelector('[data-testid="workspace-info"]').hidden = false;
-  }
-
-  // Page state lives in the URL (?q=, ?new=1, ?edit=<id>) so tests and
-  // bookmarks can open it directly. null removes a parameter.
+  // null or "" removes a parameter
   function updateUrl(changes) {
     const url = new URL(window.location.href);
     for (const [key, value] of Object.entries(changes)) {
@@ -107,80 +80,162 @@
     window.history.replaceState(null, "", url);
   }
 
-  function setSearch(value) {
-    el.search.value = value;
-    updateUrl({ q: value.trim() || null });
+  function saveViewToUrl() {
+    updateUrl({
+      q: view.q.trim() || null,
+      role: view.role || null,
+      status: view.status || null,
+      sort: Query.sortParam(view.sort) || null,
+      page: view.page > 1 ? view.page : null,
+      limit: view.limit !== Query.DEFAULT_PAGE_SIZE ? view.limit : null,
+    });
+  }
+
+  // Reads the view from the URL; a value the API wouldn't accept is dropped
+  function readViewFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const read = (name) => {
+      const value = params.get(name);
+      if (value === null) return null;
+      const { query, error } = Query.parseQuery({ [name]: value });
+      return error ? null : query;
+    };
+    view.q = params.get("q") || "";
+    view.role = (read("role") || {}).role || "";
+    view.status = (read("status") || {}).status || "";
+    view.sort = (read("sort") || {}).sort || null;
+    view.page = (read("page") || {}).page || 1;
+    const limit = (read("limit") || {}).limit;
+    view.limit = Query.PAGE_SIZES.includes(limit) ? limit : Query.DEFAULT_PAGE_SIZE;
+    el.search.value = view.q;
+    el.roleFilter.value = view.role;
+    el.statusFilter.value = view.status;
+    el.pageSize.value = String(view.limit);
+    saveViewToUrl();
+  }
+
+  // ---------- Filters, sort and paging ----------
+
+  function buildFilterOptions() {
+    for (const role of ROLES) el.roleFilter.add(new Option(role.label, role.value));
+    el.roleFilter.add(new Option("No role", Query.NO_ROLE));
+    for (const status of STATUSES) el.statusFilter.add(new Option(status.label, status.value));
+    for (const size of Query.PAGE_SIZES) el.pageSize.add(new Option(String(size), String(size)));
+  }
+
+  // Users the UI lists at all (the admin user never shows)
+  const listedUsers = () => users.filter((user) => !window.App.isHidden(user));
+
+  function currentQuery() {
+    return {
+      q: view.q,
+      role: view.role || null,
+      status: view.status || null,
+      country: null,
+      sort: view.sort,
+      page: null,
+      limit: null,
+    };
+  }
+
+  // Every user matching the search and filters, in table order (all pages)
+  const matchingUsers = () => Query.queryUsers(listedUsers(), currentQuery()).users;
+
+  const hasFilters = () => Boolean(view.q.trim() || view.role || view.status);
+
+  // Search and filters change which rows exist: back to page 1, and drop
+  // selected rows that no longer match so a bulk action never hits hidden rows
+  function changeView(changes) {
+    Object.assign(view, changes);
+    if (!("page" in changes)) view.page = 1;
+    if ("q" in changes || "role" in changes || "status" in changes) pruneSelection();
+    saveViewToUrl();
     render();
   }
 
-  // "Jane Smith" -> "JS", "srinivasaimandi" -> "SR"
-  function initialsOf(name) {
-    const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return "?";
-    const second = parts.length > 1 ? parts[parts.length - 1][0] : parts[0][1] || "";
-    return (parts[0][0] + second).toUpperCase();
+  function setSearch(value) {
+    el.search.value = value;
+    changeView({ q: value });
   }
 
-  // A stable colour per person, so their avatar looks the same on every visit
-  function hueOf(text) {
-    let hue = 0;
-    for (const ch of String(text || "")) hue = (hue * 31 + ch.codePointAt(0)) % 360;
-    return hue;
+  function clearFilters() {
+    el.search.value = "";
+    el.roleFilter.value = "";
+    el.statusFilter.value = "";
+    changeView({ q: "", role: "", status: "" });
   }
 
-  // The uploaded picture if there is one, otherwise coloured initials
-  function avatar(name, seed, extraClass = "", image = null) {
-    if (image) {
-      const img = document.createElement("img");
-      img.className = `avatar ${extraClass}`.trim();
-      img.dataset.testid = "avatar";
-      img.alt = "";
-      img.src = image;
-      return img;
-    }
-    const span = document.createElement("span");
-    span.className = `avatar ${extraClass}`.trim();
-    span.dataset.testid = "avatar";
-    span.setAttribute("aria-hidden", "true");
-    span.textContent = initialsOf(name);
-    span.style.setProperty("--hue", hueOf(seed));
-    return span;
+  // Header click: ascending, then descending, then back to the default order
+  function toggleSort(field) {
+    let sort;
+    if (!view.sort || view.sort.field !== field) sort = { field, descending: false };
+    else if (!view.sort.descending) sort = { field, descending: true };
+    else sort = null;
+    changeView({ sort });
   }
 
-  function icon(className) {
-    const i = document.createElement("i");
-    i.className = className;
-    i.setAttribute("aria-hidden", "true");
-    return i;
+  // 1 … 4 5 6 … 12: first, last and the pages around the current one
+  function pageList(current, total) {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const pages = new Set([1, total, current - 1, current, current + 1]);
+    if (current <= 3) [2, 3, 4].forEach((p) => pages.add(p));
+    if (current >= total - 2) [total - 3, total - 2, total - 1].forEach((p) => pages.add(p));
+    const sorted = [...pages].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
+    const list = [];
+    sorted.forEach((page, i) => {
+      if (i > 0 && page - sorted[i - 1] > 1) list.push(null);
+      list.push(page);
+    });
+    return list;
   }
 
-  function isProtected(user) {
-    return PROTECTED_USER_IDS.includes(Number(user.id));
+  // ---------- Selection ----------
+
+  const selectable = (user) => !isProtected(user);
+
+  function pruneSelection() {
+    const keep = new Set(matchingUsers().map((user) => user.id));
+    for (const id of selected) if (!keep.has(id)) selected.delete(id);
   }
 
-  // Matches name, email or username; also ignores spaces ("janesmith" finds "Jane Smith")
-  function matches(user, query) {
-    const haystack = `${user.name || ""} ${user.email || ""} ${user.username || ""}`.toLowerCase();
-    const compactQuery = query.replace(/\s+/g, "");
-    return haystack.includes(query) || (compactQuery && haystack.replace(/\s+/g, "").includes(compactQuery));
+  function selectedUsers() {
+    return matchingUsers().filter((user) => selected.has(user.id));
   }
 
-  function toast(message, kind = "success") {
-    const item = document.createElement("div");
-    item.className = kind === "error" ? "toast is-error" : "toast";
-    item.dataset.testid = kind === "error" ? "toast-error" : "toast-success";
-    item.setAttribute("role", "status");
-    const text = document.createElement("span");
-    text.textContent = message;
-    item.append(icon(kind === "error" ? "fas fa-circle-exclamation" : "fas fa-circle-check"), text);
-    el.toasts.appendChild(item);
-    setTimeout(() => {
-      item.classList.add("is-leaving");
-      setTimeout(() => item.remove(), 200);
-    }, 3200);
+  function renderSelection(pageUsers) {
+    const pageSelectable = pageUsers.filter(selectable);
+    const pageSelected = pageSelectable.filter((user) => selected.has(user.id));
+    el.selectAll.disabled = pageSelectable.length === 0;
+    el.selectAll.checked = pageSelectable.length > 0 && pageSelected.length === pageSelectable.length;
+    el.selectAll.indeterminate = pageSelected.length > 0 && pageSelected.length < pageSelectable.length;
+
+    el.tbody.querySelectorAll('[data-testid="user-row"]').forEach((row) => {
+      const isSelected = selected.has(Number(row.dataset.userId));
+      row.classList.toggle("is-selected", isSelected);
+      row.dataset.selected = String(isSelected);
+      const box = row.querySelector('[data-testid="row-checkbox"]');
+      if (box) box.checked = isSelected;
+    });
+
+    el.bulkBar.hidden = selected.size === 0;
+    el.selectedCount.textContent = `${selected.size} selected`;
   }
 
   // ---------- Rendering ----------
+
+  function sortButton(field) {
+    return el.table.querySelector(`.sort-btn[data-sort="${field}"]`);
+  }
+
+  function renderSortHeaders() {
+    el.table.querySelectorAll(".sort-btn").forEach((button) => {
+      const th = button.closest("th");
+      const active = view.sort && view.sort.field === button.dataset.sort;
+      const direction = active ? (view.sort.descending ? "descending" : "ascending") : "none";
+      th.setAttribute("aria-sort", direction);
+      button.dataset.direction = direction;
+    });
+  }
 
   // User data is only ever set with textContent, never innerHTML
   function buildRow(user) {
@@ -189,21 +244,39 @@
     tr.dataset.userId = user.id;
     tr.dataset.username = user.username;
 
+    const selectCell = document.createElement("td");
+    selectCell.className = "col-select";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "checkbox";
+    box.dataset.testid = "row-checkbox";
+    box.dataset.action = "select";
+    if (selectable(user)) {
+      box.setAttribute("aria-label", `Select ${user.name}`);
+    } else {
+      box.disabled = true;
+      box.setAttribute("aria-label", `${user.name} can't be selected`);
+      box.title = "Protected users can't be deleted";
+    }
+    selectCell.appendChild(box);
+
     const userCell = document.createElement("td");
+    userCell.className = "col-user";
     const wrap = document.createElement("div");
     wrap.className = "user";
     const textWrap = document.createElement("div");
     textWrap.className = "user-text";
-    const name = document.createElement("div");
+    const name = document.createElement("a");
     name.className = "user-name";
     name.dataset.testid = "user-name";
+    name.href = `/users/${user.id}`;
     name.textContent = user.name;
     const email = document.createElement("div");
     email.className = "user-email";
     email.dataset.testid = "user-email";
     email.textContent = user.email;
     textWrap.append(name, email);
-    wrap.append(avatar(user.name, user.username || user.name, "", user.avatar), textWrap);
+    wrap.append(window.App.avatar(user.name, user.username || user.name, "", user.avatar), textWrap);
     userCell.appendChild(wrap);
 
     const roleCell = document.createElement("td");
@@ -211,13 +284,27 @@
     const role = document.createElement("span");
     role.className = user.role ? "role" : "role is-empty";
     role.dataset.testid = "user-role";
-    role.textContent = user.role ? window.UserOptions.labelOf(window.UserOptions.ROLES, user.role) : "No role";
+    role.textContent = user.role ? labelOf(ROLES, user.role) : "No role";
+    roleCell.appendChild(role);
+
+    const statusCell = document.createElement("td");
+    statusCell.className = "col-status";
     const status = document.createElement("span");
     status.className = "status";
     status.dataset.testid = "user-status";
     status.dataset.status = user.status || "active";
-    status.textContent = window.UserOptions.labelOf(window.UserOptions.STATUSES, user.status || "active");
-    roleCell.append(role, status);
+    status.textContent = labelOf(STATUSES, user.status || "active");
+    statusCell.appendChild(status);
+
+    const experienceCell = document.createElement("td");
+    experienceCell.className = "col-experience";
+    const experience = document.createElement("span");
+    const years = Number.isInteger(user.experience) ? user.experience : 0;
+    experience.className = "experience";
+    experience.dataset.testid = "user-experience";
+    experience.dataset.value = String(years);
+    experience.textContent = years === 1 ? "1 year" : `${years} years`;
+    experienceCell.appendChild(experience);
 
     const usernameCell = document.createElement("td");
     usernameCell.className = "col-username";
@@ -262,7 +349,7 @@
       actionsCell.append(editBtn, deleteBtn);
     }
 
-    tr.append(userCell, roleCell, usernameCell, actionsCell);
+    tr.append(selectCell, userCell, roleCell, statusCell, experienceCell, usernameCell, actionsCell);
     return tr;
   }
 
@@ -271,9 +358,12 @@
     tr.className = "skeleton-row";
     tr.dataset.testid = "loading-row";
     tr.innerHTML = `
-      <td><div class="user"><span class="skeleton skeleton-circle"></span>
+      <td class="col-select"></td>
+      <td class="col-user"><div class="user"><span class="skeleton skeleton-circle"></span>
         <div style="display:grid;gap:8px"><span class="skeleton" style="width:140px"></span><span class="skeleton" style="width:190px"></span></div></div></td>
       <td class="col-role"><span class="skeleton" style="width:80px"></span></td>
+      <td class="col-status"><span class="skeleton" style="width:56px"></span></td>
+      <td class="col-experience"><span class="skeleton" style="width:48px"></span></td>
       <td class="col-username"><span class="skeleton" style="width:100px"></span></td>
       <td class="col-actions"></td>`;
     return tr;
@@ -296,19 +386,67 @@
     }
   }
 
-  function render() {
-    const listed = users.filter((user) => !HIDDEN_USER_IDS.includes(Number(user.id)));
-    const query = el.search.value.trim().toLowerCase();
-    const shown = query ? listed.filter((user) => matches(user, query)) : listed;
+  function renderPagination(result) {
+    const { total, page, limit, totalPages } = result;
+    el.pagination.hidden = total === 0;
+    if (total === 0) return;
+    const first = (page - 1) * limit + 1;
+    const last = Math.min(total, page * limit);
+    el.pageSummary.textContent = `Showing ${first}–${last} of ${total}`;
+    el.pageSummary.dataset.first = String(first);
+    el.pageSummary.dataset.last = String(last);
+    el.pageSummary.dataset.total = String(total);
+    el.pagePrev.disabled = page <= 1;
+    el.pageNext.disabled = page >= totalPages;
+    el.pageButtons.replaceChildren(
+      ...pageList(page, totalPages).map((number) => {
+        if (number === null) {
+          const gap = document.createElement("span");
+          gap.className = "pager-gap";
+          gap.setAttribute("aria-hidden", "true");
+          gap.textContent = "…";
+          return gap;
+        }
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "pager-btn";
+        button.dataset.testid = "page-button";
+        button.dataset.page = String(number);
+        button.textContent = String(number);
+        button.setAttribute("aria-label", `Page ${number}`);
+        if (number === page) button.setAttribute("aria-current", "page");
+        return button;
+      })
+    );
+  }
 
+  function render() {
+    const listed = listedUsers();
     el.count.textContent = loading || loadError ? "" : String(listed.length);
+    el.clearFilters.hidden = !(view.role || view.status);
+    renderSortHeaders();
 
     if (loading) {
       el.tbody.replaceChildren(skeletonRow(), skeletonRow(), skeletonRow(), skeletonRow());
+      el.pagination.hidden = true;
+      el.bulkBar.hidden = true;
+      el.exportBtn.disabled = true;
       setState();
       return;
     }
-    el.tbody.replaceChildren(...shown.map(buildRow));
+
+    let result = Query.queryUsers(listed, { ...currentQuery(), page: view.page, limit: view.limit });
+    // A page past the end (after a delete, or from the URL) goes to the last page
+    if (view.page > result.totalPages) {
+      view.page = result.totalPages;
+      saveViewToUrl();
+      result = Query.queryUsers(listed, { ...currentQuery(), page: view.page, limit: view.limit });
+    }
+
+    el.tbody.replaceChildren(...result.users.map(buildRow));
+    el.exportBtn.disabled = loadError !== "" || result.total === 0;
+    renderPagination(loadError ? { total: 0 } : result);
+    renderSelection(result.users);
 
     if (loadError) {
       setState({
@@ -319,14 +457,16 @@
     } else if (listed.length === 0) {
       setState({
         title: "No users yet",
-        text: "Add a user, or reset the data to bring back the sample users.",
+        text: "Add a user, import a CSV file, or reset the data to bring back the sample users.",
         action: { label: "Add user", onClick: () => openUserDialog() },
       });
-    } else if (shown.length === 0) {
+    } else if (result.total === 0) {
       setState({
         title: "No matching users",
-        text: `Nothing matches “${el.search.value.trim()}”. Try a name, email or username.`,
-        action: { label: "Clear search", onClick: clearSearch },
+        text: view.q.trim()
+          ? `Nothing matches “${view.q.trim()}” with these filters. Try a name, email or username.`
+          : "No users match these filters.",
+        action: { label: "Clear search and filters", onClick: clearSearch },
       });
     } else {
       setState();
@@ -334,7 +474,7 @@
   }
 
   function clearSearch() {
-    setSearch("");
+    clearFilters();
     el.search.focus();
   }
 
@@ -347,12 +487,15 @@
     try {
       const data = await api("/api/users");
       users = Array.isArray(data) ? data : [];
+      // Rows deleted elsewhere can't stay selected
+      const ids = new Set(users.map((user) => user.id));
+      for (const id of selected) if (!ids.has(id)) selected.delete(id);
     } catch (error) {
-      if (!leaving) loadError = error.message || "Something went wrong.";
+      if (!isLeaving()) loadError = error.message || "Something went wrong.";
     } finally {
       loading = false;
       el.refresh.classList.remove("is-spinning");
-      if (!leaving) render();
+      if (!isLeaving()) render();
     }
   }
 
@@ -364,7 +507,7 @@
   // (experience), a textarea with a counter (bio) and a file upload with
   // drag and drop (avatar).
 
-  const { ROLES, STATUSES, SKILLS, LIMITS, PROFILE_DEFAULTS } = window.UserOptions;
+  const { SKILLS, LIMITS, PROFILE_DEFAULTS } = window.UserOptions;
   const AVATAR_HINT = "PNG, JPEG, GIF or WebP, up to 2 MB";
   // Pictures bigger than this (or than the server's limit) are shrunk before sending
   const AVATAR_SIZE = 256;
@@ -863,7 +1006,7 @@
     }
     const editId = params.get("edit");
     if (editId === null) return;
-    const user = users.find((u) => String(u.id) === editId && !HIDDEN_USER_IDS.includes(Number(u.id)));
+    const user = users.find((u) => String(u.id) === editId && !window.App.isHidden(u));
     if (!user) {
       toast(`User ${editId} not found`, "error");
       updateUrl({ edit: null });
@@ -946,30 +1089,18 @@
       el.userDialog.close();
       render();
     } catch (error) {
-      if (!leaving) showFormError(error.message, error.field);
+      if (!isLeaving()) showFormError(error.message, error.field);
     } finally {
       el.userSave.disabled = false;
     }
   });
 
-  // ---------- Confirm dialog ----------
-
-  function confirmAction({ title, text, confirmLabel }) {
-    el.confirmTitle.textContent = title;
-    el.confirmText.textContent = text;
-    el.confirmOk.textContent = confirmLabel;
-    el.confirmDialog.returnValue = "";
-    el.confirmDialog.showModal();
-    $("confirm-cancel").focus();
-    return new Promise((resolve) => {
-      el.confirmDialog.addEventListener("close", () => resolve(el.confirmDialog.returnValue === "confirm"), { once: true });
-    });
-  }
-
   // ---------- Actions ----------
 
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
   async function deleteUser(user) {
-    const ok = await confirmAction({
+    const ok = await window.App.confirmAction({
       title: `Delete ${user.name}?`,
       text: `${user.name} (${user.username}) will no longer be able to sign in. This can't be undone.`,
       confirmLabel: "Delete user",
@@ -978,15 +1109,64 @@
     try {
       await api(`/api/users/${user.id}`, { method: "DELETE" });
       users = users.filter((u) => u.id !== user.id);
+      selected.delete(user.id);
       render();
       toast(`Deleted ${user.name}`);
     } catch (error) {
-      if (!leaving) toast(error.message, "error");
+      if (!isLeaving()) toast(error.message, "error");
+    }
+  }
+
+  async function deleteSelected() {
+    const chosen = selectedUsers();
+    if (chosen.length === 0) return;
+    const names = chosen.slice(0, 3).map((user) => user.name).join(", ");
+    const more = chosen.length > 3 ? ` and ${plural(chosen.length - 3, "other")}` : "";
+    const ok = await window.App.confirmAction({
+      title: `Delete ${plural(chosen.length, "user")}?`,
+      text: `${names}${more} will no longer be able to sign in. This can't be undone.`,
+      confirmLabel: `Delete ${plural(chosen.length, "user")}`,
+    });
+    if (!ok) return;
+    const button = $("bulk-delete");
+    button.disabled = true;
+    try {
+      const result = await api("/api/users/bulk-delete", {
+        method: "POST",
+        body: JSON.stringify({ ids: chosen.map((user) => user.id) }),
+      });
+      const deleted = new Set(result.deleted);
+      users = users.filter((user) => !deleted.has(user.id));
+      selected.clear();
+      render();
+      toast(`Deleted ${plural(result.count, "user")}`);
+    } catch (error) {
+      if (!isLeaving()) toast(error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  // Downloads users.csv from the API: the given users, in table order
+  async function exportUsers(list, button) {
+    if (list.length === 0) return;
+    const params = new URLSearchParams();
+    params.set("ids", list.map((user) => user.id).join(","));
+    if (view.sort) params.set("sort", Query.sortParam(view.sort));
+    button.disabled = true;
+    try {
+      const count = await window.App.download(`/api/users/export?${params}`, "users.csv");
+      toast(`Exported ${plural(count, "user")}`);
+    } catch (error) {
+      if (!isLeaving()) toast(error.message, "error");
+    } finally {
+      button.disabled = false;
+      render();
     }
   }
 
   async function resetData() {
-    const ok = await confirmAction({
+    const ok = await window.App.confirmAction({
       title: "Reset all data?",
       text: "This replaces every user with the original sample users. Any changes you've made will be lost.",
       confirmLabel: "Reset data",
@@ -994,41 +1174,188 @@
     if (!ok) return;
     try {
       await api("/api/users/reset-data", { method: "PUT" });
-      setSearch("");
+      selected.clear();
+      clearFilters();
       await load();
       if (!loadError) toast("Data reset to the sample users");
     } catch (error) {
-      if (!leaving) toast(error.message, "error");
+      if (!isLeaving()) toast(error.message, "error");
     }
   }
 
-  el.tbody.addEventListener("click", (e) => {
-    const button = e.target.closest("button[data-action]");
-    if (!button) return;
-    const id = Number(button.closest("tr").dataset.userId);
-    const user = users.find((u) => Number(u.id) === id);
-    if (!user) return;
-    if (button.dataset.action === "edit") openUserDialog(user);
-    if (button.dataset.action === "delete") deleteUser(user);
+  // ---------- Import dialog ----------
+  //
+  // A file input with drag and drop. The file goes to POST /api/users/import
+  // as text/csv; if any row fails, the server's list of failing rows is shown.
+
+  const MAX_IMPORT_BYTES = 1024 * 1024;
+  const importUi = {
+    dialog: $("import-dialog"),
+    form: $("import-form"),
+    input: $("import-file"),
+    dropzone: $("import-dropzone"),
+    fileName: $("import-file-name"),
+    error: $("import-error"),
+    errorMessage: $("import-error-message"),
+    errorRows: $("import-error-rows"),
+    submit: $("import-submit"),
+  };
+  const IMPORT_HINT = importUi.fileName.textContent;
+  let importFile = null;
+
+  function showImportError(message, rows = []) {
+    importUi.error.hidden = !message;
+    importUi.errorMessage.textContent = message || "";
+    importUi.errorRows.replaceChildren(
+      ...rows.map(({ row, field, message: rowMessage }) => {
+        const li = document.createElement("li");
+        li.dataset.testid = "import-error-row";
+        li.dataset.row = String(row);
+        if (field) li.dataset.field = field;
+        li.textContent = `Row ${row}: ${rowMessage}`;
+        return li;
+      })
+    );
+  }
+
+  function setImportFile(file) {
+    importFile = null;
+    showImportError("");
+    importUi.submit.disabled = true;
+    importUi.fileName.textContent = IMPORT_HINT;
+    if (!file) return;
+    const isCsv = /\.csv$/i.test(file.name) || ["text/csv", "application/vnd.ms-excel"].includes(file.type);
+    if (!isCsv) {
+      showImportError("Choose a .csv file.");
+      return;
+    }
+    if (file.size > MAX_IMPORT_BYTES) {
+      showImportError("Choose a file of 1 MB or less.");
+      return;
+    }
+    importFile = file;
+    importUi.fileName.textContent = file.name;
+    importUi.submit.disabled = false;
+  }
+
+  function openImportDialog() {
+    importUi.input.value = "";
+    setImportFile(null);
+    importUi.dialog.showModal();
+    $("import-browse").focus();
+    updateUrl({ import: "1" });
+  }
+
+  importUi.dialog.addEventListener("close", () => updateUrl({ import: null }));
+  importUi.input.addEventListener("change", () => setImportFile(importUi.input.files[0]));
+  importUi.dropzone.addEventListener("click", () => importUi.input.click());
+  const hasDraggedFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  ["dragenter", "dragover"].forEach((type) =>
+    importUi.dropzone.addEventListener(type, (e) => {
+      if (!hasDraggedFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      importUi.dropzone.classList.add("is-dragging");
+    })
+  );
+  importUi.dropzone.addEventListener("dragleave", (e) => {
+    if (!importUi.dropzone.contains(e.relatedTarget)) importUi.dropzone.classList.remove("is-dragging");
+  });
+  importUi.dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    importUi.dropzone.classList.remove("is-dragging");
+    setImportFile(e.dataTransfer.files[0]);
   });
 
+  importUi.form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!importFile) return;
+    showImportError("");
+    importUi.submit.disabled = true;
+    importUi.dialog.setAttribute("aria-busy", "true");
+    try {
+      const text = await importFile.text();
+      const result = await api("/api/users/import", {
+        method: "POST",
+        headers: { "Content-Type": "text/csv" },
+        body: text,
+      });
+      importUi.dialog.close();
+      toast(`Imported ${plural(result.imported, "user")}`);
+      await load();
+    } catch (error) {
+      if (!isLeaving()) showImportError(error.message, error.details || []);
+    } finally {
+      importUi.submit.disabled = !importFile;
+      importUi.dialog.removeAttribute("aria-busy");
+    }
+  });
+
+  // ---------- Events ----------
+
+  el.tbody.addEventListener("click", (e) => {
+    const target = e.target.closest("[data-action]");
+    if (!target) return;
+    const id = Number(target.closest("tr").dataset.userId);
+    const user = users.find((u) => Number(u.id) === id);
+    if (!user) return;
+    if (target.dataset.action === "select") {
+      if (target.checked) selected.add(id);
+      else selected.delete(id);
+      render();
+    }
+    if (target.dataset.action === "edit") openUserDialog(user);
+    if (target.dataset.action === "delete") deleteUser(user);
+  });
+
+  // Selects (or clears) every selectable row on this page
+  el.selectAll.addEventListener("change", () => {
+    const pageUsers = Query.queryUsers(listedUsers(), { ...currentQuery(), page: view.page, limit: view.limit }).users;
+    for (const user of pageUsers.filter(selectable)) {
+      if (el.selectAll.checked) selected.add(user.id);
+      else selected.delete(user.id);
+    }
+    render();
+  });
+
+  el.table.querySelector("thead").addEventListener("click", (e) => {
+    const button = e.target.closest(".sort-btn");
+    if (button) toggleSort(button.dataset.sort);
+  });
+
+  el.pageButtons.addEventListener("click", (e) => {
+    const button = e.target.closest("[data-page]");
+    if (button) changeView({ page: Number(button.dataset.page) });
+  });
+  el.pagePrev.addEventListener("click", () => changeView({ page: Math.max(1, view.page - 1) }));
+  el.pageNext.addEventListener("click", () => changeView({ page: view.page + 1 }));
+  el.pageSize.addEventListener("change", () => changeView({ limit: Number(el.pageSize.value) }));
+  el.roleFilter.addEventListener("change", () => changeView({ role: el.roleFilter.value }));
+  el.statusFilter.addEventListener("change", () => changeView({ status: el.statusFilter.value }));
+  el.clearFilters.addEventListener("click", () => {
+    el.roleFilter.value = "";
+    el.statusFilter.value = "";
+    changeView({ role: "", status: "" });
+  });
+
+  $("bulk-delete").addEventListener("click", deleteSelected);
+  $("bulk-export").addEventListener("click", (e) => exportUsers(selectedUsers(), e.currentTarget));
+  $("clear-selection").addEventListener("click", () => {
+    selected.clear();
+    render();
+  });
+  el.exportBtn.addEventListener("click", (e) => exportUsers(matchingUsers(), e.currentTarget));
+  $("import-btn").addEventListener("click", openImportDialog);
   $("add-btn").addEventListener("click", () => openUserDialog());
   $("reset-btn").addEventListener("click", resetData);
   el.refresh.addEventListener("click", load);
   el.search.addEventListener("input", () => setSearch(el.search.value));
 
-  // Close buttons, and clicks on the dimmed backdrop
-  document.querySelectorAll("dialog").forEach((dialog) => {
-    dialog.addEventListener("click", (e) => {
-      if (e.target === dialog || e.target.closest("[data-close]")) dialog.close();
-    });
-  });
-
   // "/" jumps to search; Esc in search clears it
   document.addEventListener("keydown", (e) => {
     if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const tag = (e.target.tagName || "").toLowerCase();
-      if (tag === "input" || tag === "textarea" || document.querySelector("dialog[open]")) return;
+      if (tag === "input" || tag === "textarea" || tag === "select" || document.querySelector("dialog[open]")) return;
       e.preventDefault();
       el.search.focus();
     }
@@ -1036,33 +1363,16 @@
   el.search.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && el.search.value) {
       e.preventDefault();
-      clearSearch();
+      setSearch("");
     }
   });
 
-  $("logout-link").addEventListener("click", async () => {
-    try {
-      // Revoke the key on the server so it can't be reused
-      await fetch("/api/logout", { method: "POST", headers: { "x-api-key": token } });
-    } catch (_) {
-      // Sign out locally even if the server can't be reached
-    }
-    goToLogin();
-  });
-
-  // Who is signed in (saved by the login page)
-  const me = localStorage.getItem(USERNAME_KEY);
-  if (me) {
-    const meAvatar = avatar(me, me, "avatar-sm");
-    meAvatar.dataset.testid = "current-user-avatar";
-    $("me-avatar").replaceWith(meAvatar);
-    $("me-name").textContent = me;
-    $("me").hidden = false;
-  }
-
-  el.search.value = new URLSearchParams(window.location.search).get("q") || "";
+  buildFilterOptions();
+  readViewFromUrl();
   loadCountryNames();
   load().then(() => {
-    if (!loadError && !leaving) openDialogFromUrl();
+    if (loadError || isLeaving()) return;
+    if (new URLSearchParams(window.location.search).has("import")) openImportDialog();
+    else openDialogFromUrl();
   });
 })();

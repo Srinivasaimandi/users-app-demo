@@ -172,7 +172,7 @@
   <li><strong>GraphQL API</strong> at <code>/graphql</code>, with the Apollo explorer on the same URL.</li>
   <li><strong>Web UI</strong>: a login page (<code>/</code>) and a users table (<code>/usersPage.html</code>) built with plain HTML, hand-written CSS and vanilla JavaScript.</li>
 </ul>
-<p>There is no database. Users live in a JSON file that is read and rewritten on every request, and can be reset to a known seed at any time. That makes test runs repeatable.</p>
+<p>There is no database. Users live in memory, in per-session workspaces copied from a JSON seed file, and can be reset to that seed at any time. That makes test runs repeatable.</p>
 </section>
 
 <!-- ============================================================ -->
@@ -193,7 +193,9 @@ docker run -p 9899:9899 users-app-demo</code></pre>
 <table>
   <tr><th>URL</th><th>What it is</th></tr>
   <tr><td><code>/</code></td><td>Landing and login page</td></tr>
-  <tr><td><code>/usersPage.html</code></td><td>Users table (needs a login key in <code>localStorage</code>)</td></tr>
+  <tr><td><code>/usersPage.html</code></td><td>Users table (needs a login key in <code>localStorage</code>). <code>/users</code> redirects here, keeping the query string</td></tr>
+  <tr><td><code>/users/:id</code></td><td>One user's detail page</td></tr>
+  <tr><td><code>/samples/users-sample.csv</code></td><td>Sample file for the CSV import</td></tr>
   <tr><td><code>/api-docs/</code></td><td>Swagger UI, generated from JSDoc comments in <code>routes/*.js</code></td></tr>
   <tr><td><code>/graphql</code></td><td>GraphQL endpoint and explorer</td></tr>
   <tr><td><code>/api/health</code></td><td>Public health check; returns 200 once the server is ready</td></tr>
@@ -232,16 +234,21 @@ utils/
   dataUtils.js            <span class="c"># in-memory workspaces created from the seed data</span>
   userValidation.js       <span class="c"># shared validation used by REST and GraphQL</span>
   countries.js            <span class="c"># the country list and searchCountries()</span>
+  csv.js                  <span class="c"># CSV export (usersToCsv) and import parsing (csvToUsers)</span>
+  generateUsers.js        <span class="c"># made-up users for POST /api/test/seed {"generate": n}</span>
 data/
   data-backup.json        <span class="c"># seed data every workspace starts from</span>
 public/                   <span class="c"># static web UI, served by express.static</span>
-  index.html, usersPage.html
-  scripts/index.js, scripts/usersPage.js, scripts/theme.js
+  index.html, usersPage.html, userDetail.html
+  scripts/index.js, scripts/usersPage.js, scripts/userDetail.js, scripts/theme.js
+  scripts/app.js          <span class="c"># shared by the signed-in pages: API calls, header, toasts, confirm dialog</span>
   scripts/userOptions.js  <span class="c"># roles, statuses, skills, limits and profile checks; used by browser AND server</span>
+  scripts/userQuery.js    <span class="c"># filtering, sorting and paging of users; used by browser AND server</span>
+  samples/users-sample.csv
   styles/app.css
 Dockerfile, .dockerignore
 .github/workflows/docker-publish.yml</code></pre>
-<p>REST and GraphQL do not share handlers, but they share <code>utils/dataUtils.js</code>, <code>utils/userValidation.js</code> and <code>public/scripts/userOptions.js</code>. That is where the business rules live, so change rules there and both APIs pick them up.</p>
+<p>REST and GraphQL do not share handlers, but they share <code>utils/dataUtils.js</code>, <code>utils/userValidation.js</code>, <code>public/scripts/userOptions.js</code> and <code>public/scripts/userQuery.js</code>. That is where the business rules live, so change rules there and both APIs pick them up.</p>
 </section>
 
 <!-- ============================================================ -->
@@ -413,8 +420,11 @@ curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</c
   <tr><td><span class="verb">POST</span></td><td><code>/logout</code></td><td>204</td><td>Always 204, even for an unknown key</td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/countries?q=</code></td><td>200 <code>[{code, name}]</code></td><td>Public. Name contains <code>q</code> or code equals it, ignoring case and accents; names starting with <code>q</code> first. 400 if <code>q</code> is repeated</td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/options</code></td><td>200 <code>{roles, statuses, skills, limits}</code></td><td>Public</td></tr>
-  <tr><td><span class="verb">GET</span></td><td><code>/users</code></td><td>200 array</td><td>204 if there are no users</td></tr>
+  <tr><td><span class="verb">GET</span></td><td><code>/users?q=&amp;role=&amp;status=&amp;country=&amp;sort=&amp;page=&amp;limit=</code></td><td>200 array; <code>X-Total-Count</code> header</td><td>204 if nothing matches or the page is past the end; 400 for a bad parameter (see below)</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/users</code></td><td>201 user</td><td>400 validation</td></tr>
+  <tr><td><span class="verb">POST</span></td><td><code>/users/bulk-delete</code></td><td>200 <code>{deleted, count}</code></td><td>Body <code>{"ids": [4, 5]}</code>. 400 bad ids, 403 a protected id, 404 a missing id; <strong>nothing is deleted</strong></td></tr>
+  <tr><td><span class="verb">GET</span></td><td><code>/users/export</code></td><td>200 <code>text/csv</code> download (<code>users.csv</code>)</td><td>Same filters and sort as <code>GET /users</code>, plus <code>ids=1,2,3</code>. 400 for a bad parameter</td></tr>
+  <tr><td><span class="verb">POST</span></td><td><code>/users/import</code></td><td>201 <code>{imported, users}</code></td><td>Body is the CSV, <code>Content-Type: text/csv</code>. 400 with <code>errors: [{row, field, message}]</code> if any row fails; <strong>nothing is saved</strong>. 415 if not sent as text</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/users/bulk</code></td><td>201 array</td><td>400 if the body is not an array or any user fails; <strong>nothing is saved</strong></td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/users/search?name=&amp;email=</code></td><td>200 array</td><td>204 no match; 400 if a parameter is repeated</td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/users/count</code></td><td>200 <code>{count}</code></td><td></td></tr>
@@ -428,7 +438,26 @@ curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</c
 </table>
 <p>All <code>/users</code> and <code>/test</code> routes return 401 <code>{"message":"Unauthorized: Invalid API Key"}</code> without a valid key, and 400 for an invalid <code>x-workspace</code> header. They all act on the caller's workspace only.</p>
 <ul>
-  <li><strong><code>POST /test/seed</code></strong> body: <code>{"users": [...], "keepSampleUsers": false}</code>. It starts from the protected users only (<code>admin</code>, <code>srinivasaimandi</code>), or from all seed users when <code>keepSampleUsers</code> is true, then adds the given users with ids from 9 upwards, so ids are the same on every run. Users are validated like <code>POST /users</code>.</li>
+  <li><strong><code>POST /test/seed</code></strong> body: <code>{"users": [...], "keepSampleUsers": false, "generate": 0}</code>. It starts from the protected users only (<code>admin</code>, <code>srinivasaimandi</code>), or from all seed users when <code>keepSampleUsers</code> is true, then adds the given users with ids from 9 upwards, so ids are the same on every run. <code>generate</code> (0–200) then adds that many made-up users, the same ones every time, all with password <code>Password1!</code>; use it to get pages to walk through. Users are validated like <code>POST /users</code>.</li>
+</ul>
+<h3>Listing: filters, sort and paging</h3>
+<p>The rules are in <code>public/scripts/userQuery.js</code>, which the users page also uses, so the table and the API always agree on order.</p>
+<table>
+  <tr><th>Parameter</th><th>Meaning</th></tr>
+  <tr><td><code>q</code></td><td>Text in the name, email or username, ignoring case; also matches with spaces removed</td></tr>
+  <tr><td><code>role</code></td><td>A role value, or <code>none</code> for users without a role</td></tr>
+  <tr><td><code>status</code>, <code>country</code></td><td>A status value; a country code such as <code>IN</code></td></tr>
+  <tr><td><code>sort</code></td><td><code>id</code> (default), <code>name</code>, <code>email</code>, <code>username</code>, <code>role</code>, <code>status</code>, <code>country</code>, <code>experience</code> or <code>dateOfBirth</code>; a leading <code>-</code> sorts descending (<code>sort=-experience</code>). Text ignores case and compares numbers inside it as numbers; role and status sort by their label. Empty values (no role, no country) always come last, in either direction. Ties keep id order.</td></tr>
+  <tr><td><code>page</code>, <code>limit</code></td><td>Sending either turns paging on; the other defaults to page 1 or limit 10. <code>limit</code> is 1–100. Paged responses add <code>X-Page</code>, <code>X-Limit</code> and <code>X-Total-Pages</code>.</td></tr>
+</table>
+<p>The body is always a plain array, so clients that send no parameters see no change. <code>X-Total-Count</code> is the number of matches before paging. A bad value is a 400 such as <code>{"field": "sort", "message": "sort must be one of: …"}</code>; a repeated parameter is a 400 too.</p>
+<h3>CSV format</h3>
+<ul>
+  <li>Comma separated, with a header row. Values with commas, quotes or line breaks are in double quotes, with <code>""</code> for a quote inside. Export uses CRLF line endings; import accepts CRLF or LF and a UTF-8 byte order mark.</li>
+  <li>Export columns: <code>id, name, email, username, role, country, status, skills, dateOfBirth, experience, bio</code>. Skills are separated by <code>;</code>. Passwords and avatars are never exported.</li>
+  <li>Values starting with <code>=</code>, <code>+</code>, <code>-</code> or <code>@</code> get a <code>'</code> in front on export so spreadsheet apps don't run them as formulas; import removes it again.</li>
+  <li>Import needs <code>name</code>, <code>email</code>, <code>username</code> and <code>password</code> columns; the profile columns are optional, empty cells get the defaults, and an <code>id</code> column is ignored. Unknown or repeated columns reject the whole file. At most 500 users and 1 MB. Rows are numbered as a spreadsheet shows them: the header is row 1.</li>
+  <li>An export can't be imported back as it is, because it has no passwords. Add a <code>password</code> column first.</li>
 </ul>
 <ul>
   <li><strong>Route order:</strong> in <code>routes/users.js</code>, <code>/search</code>, <code>/count</code>, <code>/reset-data</code> and <code>/bulk</code> are declared before <code>/:id</code>. Keep new fixed paths above <code>/:id</code>, or they will be treated as ids.</li>
@@ -449,7 +478,8 @@ curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</c
 }
 
 type Query {
-  users: [User!]!
+  users(q: String, role: String, status: String, country: String,
+        sort: String, page: Int, limit: Int): [User!]!   # same rules as GET /api/users
   user(id: Int!): User
   searchUsers(name: String, email: String): [User!]!
   userCount: Int!
@@ -460,6 +490,7 @@ type Mutation {
   bulkAddUsers(users: [NewUserInput!]!): [User!]!
   updateUser(id: Int!, name: String, email: String, username: String, password: String, &lt;profile&gt;): User
   deleteUser(id: Int!): Boolean!
+  deleteUsers(ids: [Int!]!): [Int!]!   # all or nothing; returns the deleted ids
   resetData: Boolean!
 }
 
@@ -483,6 +514,8 @@ type Mutation {
   <tr><td>Bulk add with an invalid or duplicate user</td><td>400; nothing saved</td><td>Invalid users are skipped; the rest are saved and returned</td></tr>
   <tr><td>Delete a protected user</td><td>403</td><td><code>false</code></td></tr>
   <tr><td>Delete a missing user</td><td>404</td><td><code>false</code></td></tr>
+  <tr><td>Bulk delete with a protected or missing id</td><td>403 / 404; nothing deleted</td><td><code>ForbiddenError</code> / <code>UserInputError</code>; nothing deleted</td></tr>
+  <tr><td>Invalid list parameter</td><td>400 <code>{field, message}</code></td><td><code>UserInputError</code> with <code>extensions.field</code></td></tr>
   <tr><td>Update a missing user</td><td>404</td><td><code>null</code></td></tr>
   <tr><td>Update a protected user</td><td>403</td><td><code>ForbiddenError</code></td></tr>
   <tr><td>Search or list with no results</td><td>204, empty body</td><td><code>[]</code></td></tr>
@@ -502,10 +535,15 @@ type Mutation {
 </ul>
 <h3>Users page — <code>usersPage.html</code> + <code>scripts/usersPage.js</code></h3>
 <ul>
-  <li>Loads <code>GET /api/users</code> on page load, showing placeholder rows until it answers. Any 401 clears the stored key and returns to the sign-in page (for example, after a server restart).</li>
-  <li>Each row shows an initials avatar, the name with the email underneath, and the username. The admin user (id 0) is never shown. Protected users get a <em>Protected</em> badge instead of edit and delete buttons. <code>PROTECTED_USER_IDS</code> is duplicated here and must match <code>utils/userValidation.js</code>.</li>
-  <li><strong>Search</strong> (<code>#search-input</code>) filters on the client across name, email and username, and also matches with spaces removed. Press <kbd>/</kbd> to focus it and <kbd>Esc</kbd> to clear it.</li>
-  <li>A second column shows the role and a status dot. A row's avatar is the uploaded picture (an <code>&lt;img&gt;</code>) when there is one.</li>
+  <li>Loads <code>GET /api/users</code> once on page load, showing placeholder rows until it answers, then searches, filters, sorts and pages in the browser with <code>scripts/userQuery.js</code>, the same code the API uses. Any 401 clears the stored key and returns to the sign-in page (for example, after a server restart). Code shared with the detail page (API calls, header, toasts, confirm dialog) is in <code>scripts/app.js</code>.</li>
+  <li>Columns: a selection checkbox, the avatar with name (a link to <code>/users/:id</code>) and email, role, status, experience, username and actions. The admin user (id 0) is never shown. Protected users get a <em>Protected</em> badge instead of edit and delete buttons, and a disabled checkbox. <code>PROTECTED_USER_IDS</code> is duplicated in <code>scripts/app.js</code> and must match <code>utils/userValidation.js</code>. On narrow screens only the user column stays.</li>
+  <li><strong>Search</strong> (<code>#search-input</code>) matches name, email and username, and also matches with spaces removed. Press <kbd>/</kbd> to focus it and <kbd>Esc</kbd> to clear it. <strong>Filters</strong>: role (including <em>No role</em>) and status dropdowns; <em>Clear</em> resets both.</li>
+  <li><strong>Sorting</strong>: click a column header (User, Role, Status, Experience, Username). Each click goes ascending, descending, then back to the default id order. The header's <code>aria-sort</code> shows the current direction.</li>
+  <li><strong>Paging</strong>: rows per page 5, 10 (default), 25 or 50; previous/next and numbered page buttons, with <code>…</code> when there are many pages. Changing the search, filters, sort or page size goes back to page 1. A page past the end (after deleting, or from the URL) shows the last page instead.</li>
+  <li><strong>Selection</strong>: row checkboxes and a header checkbox that selects or clears every selectable row on the current page (it is indeterminate when only some are selected). The selection is kept while paging and sorting; changing the search or filters drops selected rows that no longer match, so a bulk action never hits rows you can't see. While rows are selected, a bar shows the count with <em>Export selected</em>, <em>Delete selected</em> (one <code>POST /api/users/bulk-delete</code> after confirming) and <em>Clear selection</em>.</li>
+  <li><strong>Export</strong> downloads <code>users.csv</code> with every user matching the search and filters, in table order, across all pages. The page fetches <code>GET /api/users/export?ids=…&amp;sort=…</code> and saves the response through a temporary link, so it is a real browser download.</li>
+  <li><strong>Import</strong> opens <code>#import-dialog</code>: choose or drop a CSV file, then <em>Import</em> sends it to <code>POST /api/users/import</code>. If any row fails, the dialog lists each failing row and nothing is imported. The dialog links to <code>/samples/users-sample.csv</code>.</li>
+  <li>A row's avatar is the uploaded picture (an <code>&lt;img&gt;</code>) when there is one.</li>
   <li><strong>Add</strong> (<code>#add-btn</code>) and <strong>Edit</strong> (the pencil on a row) open the same dialog, <code>#user-dialog</code>. When editing, a blank password keeps the current one. The dialog has an Account section and a Profile section with one of each kind of control:
     <ul>
       <li><strong>Role</strong>: native <code>&lt;select&gt;</code>. <strong>Country</strong>: custom searchable dropdown (ARIA combobox). Typing waits 300 ms, calls <code>GET /api/countries?q=</code>, then lists the matches; arrow keys, <kbd>Enter</kbd> and <kbd>Esc</kbd> work, and <kbd>Esc</kbd> closes the list, not the dialog. Typed text that isn't chosen from the list doesn't count.</li>
@@ -520,6 +558,13 @@ type Mutation {
   <li>Successful actions and failures show a short toast in <code>#toasts</code>. Load failures, an empty list and searches with no results show a message in place of the table (<code>#table-state</code>).</li>
   <li>Dialogs are native <code>&lt;dialog&gt;</code> elements, so <kbd>Esc</kbd> closes them; clicking the dimmed backdrop does too.</li>
   <li>User data is always inserted with <code>textContent</code>, never <code>innerHTML</code> (see <code>buildRow()</code>). Keep it that way to avoid XSS from stored names.</li>
+</ul>
+<h3>User detail page — <code>/users/:id</code> → <code>userDetail.html</code> + <code>scripts/userDetail.js</code></h3>
+<ul>
+  <li>Served by <code>index.js</code> for any <code>/users/:id</code>, so its stylesheet and script paths are absolute. It loads <code>GET /api/users/:id</code> and shows the account and profile fields, with the country's name, the date of birth with the age, and skills as chips. Empty fields show a dash.</li>
+  <li><em>Edit</em> opens <code>/usersPage.html?edit=:id</code>. <em>Delete</em> asks for confirmation, then returns to the list with a toast. Protected users show a badge instead.</li>
+  <li><em>All users</em> goes back to the list as you left it (search, filters, page), when you came from it.</li>
+  <li>A missing id, a non-numeric id and the hidden admin (id 0) all show <em>User not found</em>.</li>
 </ul>
 <p>For locators, use the <code>data-testid</code> attributes listed in <a href="#automation">Automating the app</a> rather than these ids.</p>
 </section>
@@ -545,10 +590,25 @@ type Mutation {
 <table>
   <tr><th>URL</th><th>Opens</th></tr>
   <tr><td><code>/usersPage.html?q=yahoo</code></td><td>The list filtered by a search</td></tr>
+  <tr><td><code>/usersPage.html?role=developer&amp;status=active</code></td><td>The list filtered by role and status (<code>role=none</code>: users without a role)</td></tr>
+  <tr><td><code>/usersPage.html?sort=-experience&amp;page=2&amp;limit=5</code></td><td>Sorted by experience, most first; page 2 with 5 rows per page. Page sizes other than 5, 10, 25 and 50 are ignored</td></tr>
+  <tr><td><code>/usersPage.html?import=1</code></td><td>The Import dialog</td></tr>
+  <tr><td><code>/users/4</code></td><td>User 4's detail page</td></tr>
   <tr><td><code>/usersPage.html?new=1</code></td><td>The Add user dialog</td></tr>
   <tr><td><code>/usersPage.html?edit=4</code></td><td>The Edit dialog for user 4 (an error toast if the user is missing or protected)</td></tr>
 </table>
-<p>The URL is kept up to date as you search and open or close dialogs. It changes a moment after a dialog closes (the browser fires <code>close</code> asynchronously), so assert it with a retrying check: <code>expect(page).toHaveURL(...)</code>, or <code>ExpectedConditions.urlContains</code> in Selenium.</p>
+<p>The URL is kept up to date as you search, filter, sort, page and open or close dialogs. Values the API wouldn't accept are dropped from it. It changes a moment after a dialog closes (the browser fires <code>close</code> asynchronously), so assert it with a retrying check: <code>expect(page).toHaveURL(...)</code>, or <code>ExpectedConditions.urlContains</code> in Selenium.</p>
+<h3>Working with the table</h3>
+<table>
+  <tr><th>Task</th><th>Playwright</th><th>Selenium</th></tr>
+  <tr><td>Read a column</td><td><code>getByTestId('user-name').allTextContents()</code>; experience as numbers from <code>data-value</code> on <code>user-experience</code></td><td><code>findElements(By.cssSelector("[data-testid='user-name']"))</code>, then <code>getText()</code> each</td></tr>
+  <tr><td>Check sort order</td><td>Click <code>sort-experience</code>, wait for <code>th:has([data-testid=sort-experience])</code> to have <code>aria-sort="ascending"</code>, then compare the column with a sorted copy. Compare with <code>GET /api/users?sort=experience</code> too</td><td>Same; wait with <code>attributeToBe</code> on the header</td></tr>
+  <tr><td>Walk through pages</td><td>Loop while <code>page-next</code> is enabled: collect rows, click it, wait for <code>pagination-summary</code> to change. Its <code>data-first</code>, <code>data-last</code> and <code>data-total</code> attributes hold the numbers</td><td>Loop on <code>isEnabled()</code>; wait for <code>stalenessOf</code> an old row</td></tr>
+  <tr><td>Select rows</td><td><code>row.getByTestId('row-checkbox').check()</code>; <code>select-all-checkbox</code> for the page; assert <code>selected-count</code>. Selected rows have <code>data-selected="true"</code></td><td><code>click()</code>; the header box's <code>indeterminate</code> property via JavaScript</td></tr>
+  <tr><td>Export (download)</td><td><code>const [d] = await Promise.all([page.waitForEvent('download'), getByTestId('export-button').click()])</code>; <code>d.suggestedFilename()</code> is <code>users.csv</code>; read <code>await d.path()</code></td><td>Set Chrome's <code>download.default_directory</code> preference, click, then wait for the file to appear and stop growing</td></tr>
+  <tr><td>Import (upload)</td><td><code>getByTestId('import-file-input').setInputFiles('users.csv')</code> (or a buffer), click <code>import-submit</code>, then wait for a toast or <code>import-error-row</code></td><td><code>sendKeys("/abs/path/users.csv")</code> on <code>import-file-input</code></td></tr>
+</table>
+<p>To get enough rows to page through, call <code>POST /api/test/seed</code> with <code>{"keepSampleUsers": true, "generate": 40}</code> before opening the page.</p>
 <h3>Automating each form control</h3>
 <table>
   <tr><th>Control</th><th>Playwright</th><th>Selenium</th></tr>
@@ -567,8 +627,13 @@ type Mutation {
   <tr><th>Where</th><th>Test ids</th></tr>
   <tr><td>Sign-in page</td><td><code>logo</code>, <code>page-title</code>, <code>theme-toggle</code>, <code>login-form</code>, <code>username-input</code>, <code>password-input</code>, <code>toggle-password</code>, <code>login-submit</code>, <code>login-error</code>, <code>demo-account</code>, <code>use-demo-account</code>, <code>swagger-link</code>, <code>graphql-link</code>, <code>github-link</code></td></tr>
   <tr><td>Users page header</td><td><code>logo</code>, <code>nav-users</code>, <code>nav-api-docs</code>, <code>nav-graphql</code>, <code>theme-toggle</code>, <code>current-user</code>, <code>current-user-avatar</code>, <code>current-user-name</code>, <code>logout-button</code></td></tr>
-  <tr><td>Users list</td><td><code>page-title</code>, <code>user-count</code>, <code>add-user-button</code>, <code>search-input</code>, <code>refresh-button</code>, <code>reset-data-button</code>, <code>users-table</code>, <code>loading-row</code>, <code>workspace-info</code>, <code>workspace-id</code></td></tr>
-  <tr><td>Each row (<code>user-row</code>)</td><td><code>avatar</code>, <code>user-name</code>, <code>user-email</code>, <code>user-role</code>, <code>user-status</code>, <code>user-username</code>, <code>edit-user-button</code>, <code>delete-user-button</code>, or <code>protected-badge</code></td></tr>
+  <tr><td>Users list</td><td><code>page-title</code>, <code>user-count</code>, <code>add-user-button</code>, <code>search-input</code>, <code>role-filter</code>, <code>status-filter</code>, <code>clear-filters</code>, <code>refresh-button</code>, <code>import-button</code>, <code>export-button</code>, <code>reset-data-button</code>, <code>users-table</code>, <code>loading-row</code>, <code>workspace-info</code>, <code>workspace-id</code></td></tr>
+  <tr><td>Table header</td><td><code>select-all-checkbox</code>, <code>sort-name</code>, <code>sort-role</code>, <code>sort-status</code>, <code>sort-experience</code>, <code>sort-username</code> (each <code>data-direction</code> is <code>ascending</code>, <code>descending</code> or <code>none</code>; the <code>th</code> has <code>aria-sort</code>)</td></tr>
+  <tr><td>Each row (<code>user-row</code>)</td><td><code>row-checkbox</code>, <code>avatar</code>, <code>user-name</code> (a link to the detail page), <code>user-email</code>, <code>user-role</code>, <code>user-status</code>, <code>user-experience</code> (<code>data-value</code> in years), <code>user-username</code>, <code>edit-user-button</code>, <code>delete-user-button</code>, or <code>protected-badge</code></td></tr>
+  <tr><td>Selection bar</td><td><code>bulk-bar</code>, <code>selected-count</code>, <code>bulk-export-button</code>, <code>bulk-delete-button</code>, <code>clear-selection</code></td></tr>
+  <tr><td>Pagination</td><td><code>pagination</code>, <code>pagination-summary</code>, <code>page-size-select</code>, <code>page-prev</code>, <code>page-next</code>, <code>page-button</code> (with <code>data-page</code>; the current one has <code>aria-current="page"</code>)</td></tr>
+  <tr><td>Import dialog</td><td><code>import-dialog</code>, <code>import-form</code>, <code>import-dialog-close</code>, <code>import-dropzone</code>, <code>import-browse</code>, <code>import-file-input</code>, <code>import-file-name</code>, <code>import-sample-link</code>, <code>import-error</code>, <code>import-error-message</code>, <code>import-error-rows</code>, <code>import-error-row</code> (with <code>data-row</code> and <code>data-field</code>), <code>import-cancel</code>, <code>import-submit</code></td></tr>
+  <tr><td>Detail page</td><td><code>back-link</code>, <code>detail-loading</code>, <code>user-detail</code>, <code>detail-avatar</code>, <code>detail-name</code>, <code>detail-email</code>, <code>detail-edit-button</code>, <code>detail-delete-button</code>, <code>detail-protected-badge</code>, <code>detail-id</code>, <code>detail-username</code>, <code>detail-status</code>, <code>detail-role</code>, <code>detail-country</code>, <code>detail-dob</code>, <code>detail-experience</code>, <code>detail-skills</code>, <code>detail-skill</code>, <code>detail-bio</code> (role, country, date of birth and experience carry the raw value in <code>data-value</code>; empty fields have <code>data-empty="true"</code>), <code>detail-state</code>, <code>detail-state-title</code>, <code>detail-state-text</code>, <code>detail-state-action</code></td></tr>
   <tr><td>Empty / error states</td><td><code>table-state</code>, <code>table-state-title</code>, <code>table-state-text</code>, <code>table-state-action</code></td></tr>
   <tr><td>Add / edit dialog</td><td><code>user-dialog</code>, <code>user-form</code>, <code>user-dialog-title</code>, <code>user-dialog-close</code>, <code>user-form-error</code>, <code>user-name-input</code>, <code>user-email-input</code>, <code>user-username-input</code>, <code>user-password-input</code>, <code>password-hint</code>, <code>user-dialog-cancel</code>, <code>user-dialog-save</code></td></tr>
   <tr><td>Profile controls</td><td><code>user-role-select</code>, <code>country-combobox</code>, <code>user-country-input</code>, <code>user-country-value</code>, <code>country-listbox</code>, <code>country-option</code> (with <code>data-value</code>), <code>country-loading</code>, <code>country-no-results</code>, <code>country-error</code>, <code>user-status-group</code>, <code>user-status-&lt;value&gt;</code>, <code>user-skills-group</code>, <code>user-skill-&lt;value&gt;</code>, <code>user-dob-input</code>, <code>user-experience-slider</code>, <code>user-experience-value</code>, <code>user-bio-input</code>, <code>user-bio-counter</code>, <code>avatar-dropzone</code>, <code>avatar-browse</code>, <code>user-avatar-input</code>, <code>avatar-preview</code>, <code>avatar-file-name</code>, <code>avatar-remove</code></td></tr>
@@ -606,7 +671,7 @@ type Mutation {
   <li>If GraphQL should have it too, add it to <code>graphql.js</code>; there is no shared service layer.</li>
 </ol>
 <h3>Changing protected users</h3>
-<p>Update <code>PROTECTED_USER_IDS</code> in both <code>utils/userValidation.js</code> and <code>public/scripts/usersPage.js</code>, plus the 403 descriptions in <code>routes/users.js</code> and the README.</p>
+<p>Update <code>PROTECTED_USER_IDS</code> in both <code>utils/userValidation.js</code> and <code>public/scripts/app.js</code>, plus the 403 descriptions in <code>routes/users.js</code> and the README.</p>
 <h3>Testing</h3>
 <p>There is no automated test suite (<code>npm test</code> just exits with an error). Check changes by hand through Swagger, the GraphQL explorer and the UI, and reset the data afterwards.</p>
 </section>
