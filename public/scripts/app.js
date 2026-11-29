@@ -1,5 +1,6 @@
 // Shared by the signed-in pages (users list and user detail): the API key,
-// API calls, the header, avatars, toasts and the confirm dialog.
+// API calls, the header (with the Network settings), avatars, busy buttons,
+// toasts and the confirm dialog.
 // Exposes window.App; load it before the page's own script.
 (() => {
   const TOKEN_KEY = "x-api-token";
@@ -12,6 +13,8 @@
   const PROTECTED_USER_IDS = [0, 3];
   // The admin user is never shown in the UI
   const HIDDEN_USER_IDS = [0];
+  // How long a toast stays before it dismisses itself
+  const TOAST_MS = 4000;
 
   const $ = (id) => document.getElementById(id);
   const token = localStorage.getItem(TOKEN_KEY);
@@ -134,6 +137,15 @@
     return HIDDEN_USER_IDS.includes(Number(user.id));
   }
 
+  // Disables a button while its request runs and shows a spinner in place of its icon
+  function setBusy(button, busy) {
+    button.disabled = busy;
+    button.classList.toggle("is-busy", busy);
+    if (busy) button.setAttribute("aria-busy", "true");
+    else button.removeAttribute("aria-busy");
+  }
+
+  // Dismisses itself after TOAST_MS, or straight away with its close button
   function toast(message, kind = "success") {
     const container = $("toasts");
     const item = document.createElement("div");
@@ -141,13 +153,27 @@
     item.dataset.testid = kind === "error" ? "toast-error" : "toast-success";
     item.setAttribute("role", "status");
     const text = document.createElement("span");
+    text.className = "toast-text";
+    text.dataset.testid = "toast-message";
     text.textContent = message;
-    item.append(icon(kind === "error" ? "fas fa-circle-exclamation" : "fas fa-circle-check"), text);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "toast-close";
+    close.dataset.testid = "toast-close";
+    close.setAttribute("aria-label", "Dismiss");
+    close.appendChild(icon("fas fa-xmark"));
+    item.append(icon(kind === "error" ? "fas fa-circle-exclamation" : "fas fa-circle-check"), text, close);
     container.appendChild(item);
-    setTimeout(() => {
+
+    let timer = null;
+    const dismiss = () => {
+      clearTimeout(timer);
+      if (item.classList.contains("is-leaving")) return;
       item.classList.add("is-leaving");
       setTimeout(() => item.remove(), 200);
-    }, 3200);
+    };
+    close.addEventListener("click", dismiss);
+    timer = setTimeout(dismiss, TOAST_MS);
   }
 
   // Shows a toast on the next page this tab opens
@@ -175,6 +201,79 @@
     return new Promise((resolve) => {
       dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
     });
+  }
+
+  // ---------- Network settings (slow responses, chaos mode) ----------
+  //
+  // Saved for the whole workspace with PUT /api/test/timing, so they slow down
+  // (or break) every API call made with this workspace: this page's and any
+  // API test's. The header button says when either is on.
+
+  const DELAY_LABELS = { "500": "0.5 s", "1000": "1 s", "3000": "3 s", "500-3000": "Random, 0.5–3 s" };
+  let network = { delay: null, chaos: 0 };
+
+  function showNetwork(settings) {
+    network = { delay: settings.delay || null, chaos: settings.chaos || 0 };
+    const parts = [];
+    if (network.delay) parts.push("Slow");
+    if (network.chaos > 0) parts.push("Chaos");
+    const indicator = $("network-indicator");
+    indicator.textContent = parts.join(" · ");
+    indicator.hidden = parts.length === 0;
+    const button = $("network-button");
+    button.dataset.delay = network.delay || "";
+    button.dataset.chaos = String(network.chaos);
+    button.setAttribute("aria-label", parts.length ? `Network settings: ${parts.join(" and ")}` : "Network settings");
+  }
+
+  function openNetworkDialog() {
+    const select = $("network-delay");
+    // A delay saved through the API that isn't one of the choices
+    select.querySelectorAll("[data-custom]").forEach((option) => option.remove());
+    if (network.delay && !(network.delay in DELAY_LABELS)) {
+      const option = new Option(`${network.delay} ms (set through the API)`, network.delay);
+      option.dataset.custom = "true";
+      select.add(option);
+    }
+    select.value = network.delay || "";
+    $("network-chaos").checked = network.chaos > 0;
+    $("network-error").hidden = true;
+    $("network-dialog").showModal();
+    select.focus();
+  }
+
+  function initNetwork() {
+    const select = $("network-delay");
+    if (!select) return;
+    select.add(new Option("None", ""));
+    for (const [value, label] of Object.entries(DELAY_LABELS)) select.add(new Option(label, value));
+    $("network-button").addEventListener("click", openNetworkDialog);
+
+    $("network-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const save = $("network-save");
+      const chaosOn = $("network-chaos").checked;
+      setBusy(save, true);
+      try {
+        const saved = await api("/api/test/timing", {
+          method: "PUT",
+          // Keep a rate set through the API; the switch turns on the default one
+          body: JSON.stringify({ delay: select.value || null, chaos: chaosOn ? (network.chaos || true) : false }),
+        });
+        showNetwork(saved);
+        $("network-dialog").close();
+        toast(saved.delay || saved.chaos ? "Network settings saved" : "Network back to normal");
+      } catch (error) {
+        if (leaving) return;
+        $("network-error").textContent = error.message;
+        $("network-error").hidden = false;
+      } finally {
+        setBusy(save, false);
+      }
+    });
+
+    // /api/test/* is never slowed down, so this answers straight away
+    api("/api/test/timing").then(showNetwork, () => {});
   }
 
   // ---------- Page setup ----------
@@ -211,6 +310,7 @@
         if (e.target === dialog || e.target.closest("[data-close]")) dialog.close();
       });
     });
+    initNetwork();
     showFlash();
     return true;
   }
@@ -218,6 +318,7 @@
   window.App = {
     $,
     api,
+    headers,
     download,
     initPage,
     isLeaving: () => leaving,
@@ -225,6 +326,7 @@
     hueOf,
     avatar,
     icon,
+    setBusy,
     isProtected,
     isHidden,
     toast,

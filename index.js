@@ -11,6 +11,7 @@ const testSupportRoutes = require('./routes/testSupport');
 const optionsRoutes = require('./routes/options');
 const { apiKeyAuth, isValidApiKey } = require('./middleware/auth');
 const { resolveWorkspace, workspaceContext } = require('./middleware/workspace');
+const { timing } = require('./middleware/timing');
 const swaggerUi = require('swagger-ui-express');
 const swaggerSpec = require('./swagger');
 const { ApolloServer, AuthenticationError, UserInputError } = require('apollo-server-express');
@@ -41,6 +42,10 @@ app.use((req, res, next) => {
     res.setHeader('Content-Type', 'application/json');
     next();
 });
+
+// Deliberately slow or failing responses (x-delay / ?delay=, x-chaos / ?chaos=, or the
+// workspace's saved settings) for every API call, REST and GraphQL; not for pages or files
+app.use(['/api', '/graphql'], timing);
 
 // Serve Swagger UI at /api-docs/
 app.use('/api-docs/', swaggerUi.serve, swaggerUi.setup(swaggerSpec));

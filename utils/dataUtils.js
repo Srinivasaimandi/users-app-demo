@@ -111,6 +111,19 @@ function seedUsers() {
   return seedCopy().users;
 }
 
+// Saved timing settings (delay, chaos) for a workspace; see middleware/timing.js.
+// Reading doesn't create the workspace, so a request for a name that was
+// never used gets no settings rather than a new empty workspace.
+function getTiming(workspaceName) {
+  const workspace = workspaces.get(workspaceName);
+  return (workspace && workspace.timing) || null;
+}
+
+// null turns the settings off
+function setTiming(workspaceName, timing) {
+  openWorkspace(workspaceName).timing = timing;
+}
+
 function workspaceCount() {
   return workspaces.size;
 }
@@ -125,4 +138,6 @@ module.exports = {
   seedUsers,
   workspaceCount,
   maxUserId,
+  getTiming,
+  setTiming,
 };

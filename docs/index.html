@@ -147,6 +147,7 @@
     <li><a href="#frontend">Web UI</a></li>
     <li><a href="#automation">Automating the app</a></li>
     <li><a href="#deploy">Docker &amp; CI</a></li>
+    <li><a href="#timing">Waiting and timing</a></li>
     <li><a href="#extending">Making changes</a></li>
     <li><a href="#issues">Known issues</a></li>
   </ol>
@@ -221,13 +222,14 @@ routes/
   login.js                <span class="c"># POST /api/login, POST /api/logout (public router)</span>
   health.js               <span class="c"># GET /api/health (public)</span>
   options.js              <span class="c"># GET /api/countries, GET /api/options (public)</span>
-  testSupport.js          <span class="c"># /api/test/* setup endpoints (workspace, reset, seed)</span>
+  testSupport.js          <span class="c"># /api/test/* setup endpoints (workspace, reset, seed, timing)</span>
   users.js                <span class="c"># /api/users/* routes + Swagger JSDoc</span>
 controllers/
   userController.js       <span class="c"># REST handlers for /api/users</span>
 middleware/
   auth.js                 <span class="c"># API key store (key → expiry, workspace), apiKeyAuth middleware</span>
   workspace.js            <span class="c"># resolveWorkspace(), workspaceContext middleware</span>
+  timing.js               <span class="c"># x-delay / x-chaos: slow or failing responses on purpose</span>
 models/
   User.js                 <span class="c"># User class; User.toPublic() strips the password</span>
 utils/
@@ -257,7 +259,7 @@ Dockerfile, .dockerignore
 <p>The order of middleware in <code>index.js</code> matters. Requests pass through it top to bottom:</p>
 <figure>
 <svg viewBox="0 0 760 360" role="img" aria-labelledby="flow-title">
-  <title id="flow-title">Middleware order: JSON parser, static files, content-type header, Swagger, login routes, GraphQL with API-key context, protected users and test routes, 404 handler, error handler; both APIs read and write the request&#39;s workspace in memory</title>
+  <title id="flow-title">Middleware order: JSON parser, static files, content-type header, timing (delay and chaos for /api and /graphql), Swagger, login routes, GraphQL with API-key context, protected users and test routes, 404 handler, error handler; both APIs read and write the request&#39;s workspace in memory</title>
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" class="arrow"/>
@@ -270,7 +272,7 @@ Dockerfile, .dockerignore
     <rect class="box" x="20" y="60" width="260" height="38" rx="6"/>
     <text class="lbl" x="34" y="84">express.static('public')</text>
     <rect class="box" x="20" y="110" width="260" height="38" rx="6"/>
-    <text class="lbl" x="34" y="134">Content-Type: application/json</text>
+    <text class="lbl" x="34" y="134">JSON header · timing.js (delay, chaos)</text>
     <rect class="box" x="20" y="160" width="260" height="38" rx="6"/>
     <text class="lbl" x="34" y="184">/api-docs/ → Swagger UI</text>
     <rect class="box" x="20" y="210" width="260" height="38" rx="6"/>
@@ -426,6 +428,7 @@ curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</c
   <tr><td><span class="verb">GET</span></td><td><code>/users/export</code></td><td>200 <code>text/csv</code> download (<code>users.csv</code>)</td><td>Same filters and sort as <code>GET /users</code>, plus <code>ids=1,2,3</code>. 400 for a bad parameter</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/users/import</code></td><td>201 <code>{imported, users}</code></td><td>Body is the CSV, <code>Content-Type: text/csv</code>. 400 with <code>errors: [{row, field, message}]</code> if any row fails; <strong>nothing is saved</strong>. 415 if not sent as text</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/users/bulk</code></td><td>201 array</td><td>400 if the body is not an array or any user fails; <strong>nothing is saved</strong></td></tr>
+  <tr><td><span class="verb">GET</span></td><td><code>/users/username-available?username=&amp;exceptId=</code></td><td>200 <code>{username, available}</code></td><td>Exact, case-sensitive match; <code>exceptId</code> ignores the user being edited. 400 if <code>username</code> is missing</td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/users/search?name=&amp;email=</code></td><td>200 array</td><td>204 no match; 400 if a parameter is repeated</td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/users/count</code></td><td>200 <code>{count}</code></td><td></td></tr>
   <tr><td><span class="verb">PUT</span></td><td><code>/users/reset-data</code></td><td>200 <code>{message, workspace}</code></td><td>Resets the caller's workspace only</td></tr>
@@ -433,7 +436,9 @@ curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</c
   <tr><td><span class="verb">PUT</span></td><td><code>/users/:id</code></td><td>200 user</td><td>400 validation, 403 protected, 404</td></tr>
   <tr><td><span class="verb">DELETE</span></td><td><code>/users/:id</code></td><td>204</td><td>403 protected, 404</td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/test/workspace</code></td><td>200 <code>{workspace, userCount, lastUserId}</code></td><td></td></tr>
-  <tr><td><span class="verb">POST</span></td><td><code>/test/reset</code></td><td>200 <code>{message, workspace, userCount}</code></td><td></td></tr>
+  <tr><td><span class="verb">POST</span></td><td><code>/test/reset</code></td><td>200 <code>{message, workspace, userCount}</code></td><td>Also turns off saved timing settings</td></tr>
+  <tr><td><span class="verb">GET</span></td><td><code>/test/timing</code></td><td>200 <code>{workspace, delay, chaos}</code></td><td></td></tr>
+  <tr><td><span class="verb">PUT</span></td><td><code>/test/timing</code></td><td>200 <code>{workspace, delay, chaos}</code></td><td>Body <code>{"delay": "500-3000", "chaos": 0.2}</code>; a missing field means off. 400 for a bad value. See <a href="#timing">Waiting and timing</a></td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/test/seed</code></td><td>201 <code>{workspace, users}</code></td><td>400 if <code>users</code> isn't an array or any user fails; <strong>nothing changes</strong></td></tr>
 </table>
 <p>All <code>/users</code> and <code>/test</code> routes return 401 <code>{"message":"Unauthorized: Invalid API Key"}</code> without a valid key, and 400 for an invalid <code>x-workspace</code> header. They all act on the caller's workspace only.</p>
@@ -460,7 +465,7 @@ curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</c
   <li>An export can't be imported back as it is, because it has no passwords. Add a <code>password</code> column first.</li>
 </ul>
 <ul>
-  <li><strong>Route order:</strong> in <code>routes/users.js</code>, <code>/search</code>, <code>/count</code>, <code>/reset-data</code> and <code>/bulk</code> are declared before <code>/:id</code>. Keep new fixed paths above <code>/:id</code>, or they will be treated as ids.</li>
+  <li><strong>Route order:</strong> in <code>routes/users.js</code>, <code>/search</code>, <code>/username-available</code>, <code>/count</code>, <code>/reset-data</code> and <code>/bulk</code> are declared before <code>/:id</code>. Keep new fixed paths above <code>/:id</code>, or they will be treated as ids.</li>
   <li><strong>Search</strong> is a case-insensitive substring match. When both <code>name</code> and <code>email</code> are given, a user must match both.</li>
   <li><strong>PUT is a partial update.</strong> Send only the fields you want to change. The password can be changed this way.</li>
   <li><strong>204 bodies:</strong> handlers call <code>res.status(204).json([])</code>, but HTTP drops the body of a 204, so clients receive nothing.</li>
@@ -539,6 +544,9 @@ type Mutation {
   <li>Columns: a selection checkbox, the avatar with name (a link to <code>/users/:id</code>) and email, role, status, experience, username and actions. The admin user (id 0) is never shown. Protected users get a <em>Protected</em> badge instead of edit and delete buttons, and a disabled checkbox. <code>PROTECTED_USER_IDS</code> is duplicated in <code>scripts/app.js</code> and must match <code>utils/userValidation.js</code>. On narrow screens only the user column stays.</li>
   <li><strong>Search</strong> (<code>#search-input</code>) matches name, email and username, and also matches with spaces removed. Press <kbd>/</kbd> to focus it and <kbd>Esc</kbd> to clear it. <strong>Filters</strong>: role (including <em>No role</em>) and status dropdowns; <em>Clear</em> resets both.</li>
   <li><strong>Sorting</strong>: click a column header (User, Role, Status, Experience, Username). Each click goes ascending, descending, then back to the default id order. The header's <code>aria-sort</code> shows the current direction.</li>
+  <li><strong>Infinite scroll</strong>: the <em>Pages | Scroll</em> switch in the table footer (<code>?view=scroll</code>) replaces paging with batches of 10 fetched from <code>GET /api/users?…&amp;page=n&amp;limit=10</code> whenever the bottom of the list comes into view (an <code>IntersectionObserver</code> on <code>#scroll-foot</code>). It shows <em>Loading more users…</em> while waiting, <em>That's everyone.</em> at the end, and an error with <em>Try again</em> if a batch fails; it never retries by itself. Changing the search, filters or sort starts again from the top. Rows deleted meanwhile shift later rows back, so the next batch may overlap; rows already shown are skipped.</li>
+  <li><strong>Waiting states</strong>: while the list loads, a progress bar (<code>#table-loading</code>) shows at the top of the card, the table has <code>aria-busy="true"</code> and Refresh is disabled. Save, Import, Export, Delete selected, Reset data and a row's Delete button are disabled and show a spinner (class <code>is-busy</code>, <code>aria-busy="true"</code>) until the server answers.</li>
+  <li><strong>Username check</strong>: 400 ms after typing stops in the form's username field, <code>GET /api/users/username-available</code> runs. <code>#user-username-status</code> shows <em>Checking availability…</em>, then <em>… is available</em>; a taken name shows a field error instead. Save is disabled while checking and while the name is taken. If the check fails, it says so and Save works (the server checks again).</li>
   <li><strong>Paging</strong>: rows per page 5, 10 (default), 25 or 50; previous/next and numbered page buttons, with <code>…</code> when there are many pages. Changing the search, filters, sort or page size goes back to page 1. A page past the end (after deleting, or from the URL) shows the last page instead.</li>
   <li><strong>Selection</strong>: row checkboxes and a header checkbox that selects or clears every selectable row on the current page (it is indeterminate when only some are selected). The selection is kept while paging and sorting; changing the search or filters drops selected rows that no longer match, so a bulk action never hits rows you can't see. While rows are selected, a bar shows the count with <em>Export selected</em>, <em>Delete selected</em> (one <code>POST /api/users/bulk-delete</code> after confirming) and <em>Clear selection</em>.</li>
   <li><strong>Export</strong> downloads <code>users.csv</code> with every user matching the search and filters, in table order, across all pages. The page fetches <code>GET /api/users/export?ids=…&amp;sort=…</code> and saves the response through a temporary link, so it is a real browser download.</li>
@@ -555,7 +563,8 @@ type Mutation {
   </li>
   <li><strong>Validation happens twice.</strong> The browser checks first and shows every problem under its field. The form is stricter than the API: role, country, date of birth and at least one skill are required. What gets past it is checked again by the server; a server error (a duplicate email, or a file whose bytes don't match its type) appears in the banner at the top (<code>#user-form-error</code>) and the field at fault is outlined. Changing a field clears its error.</li>
   <li><strong>Delete</strong> and <strong>Reset data</strong> (<code>#reset-btn</code>) ask for confirmation in <code>#confirm-dialog</code> (<code>#confirm-ok</code> / <code>#confirm-cancel</code>). <strong>Refresh</strong> (<code>#refresh-btn</code>) re-fetches; <strong>Log out</strong> (<code>#logout-link</code>) calls <code>/api/logout</code> and clears the stored key.</li>
-  <li>Successful actions and failures show a short toast in <code>#toasts</code>. Load failures, an empty list and searches with no results show a message in place of the table (<code>#table-state</code>).</li>
+  <li><strong>Network</strong> (the gauge button in the header of both signed-in pages) opens <code>#network-dialog</code>: a response delay (none, 0.5 s, 1 s, 3 s, random 0.5–3 s) and a Chaos mode switch, saved with <code>PUT /api/test/timing</code>. The button shows <em>Slow</em>, <em>Chaos</em> or both while they're on. The page reads the settings with <code>GET /api/test/timing</code> on load. The country lookups send the API key and workspace too, so they slow down with everything else.</li>
+  <li>Successful actions and failures show a toast in <code>#toasts</code> that dismisses itself after 4 seconds, or at once with its × button. Load failures, an empty list and searches with no results show a message in place of the table (<code>#table-state</code>).</li>
   <li>Dialogs are native <code>&lt;dialog&gt;</code> elements, so <kbd>Esc</kbd> closes them; clicking the dimmed backdrop does too.</li>
   <li>User data is always inserted with <code>textContent</code>, never <code>innerHTML</code> (see <code>buildRow()</code>). Keep it that way to avoid XSS from stored names.</li>
 </ul>
@@ -592,6 +601,7 @@ type Mutation {
   <tr><td><code>/usersPage.html?q=yahoo</code></td><td>The list filtered by a search</td></tr>
   <tr><td><code>/usersPage.html?role=developer&amp;status=active</code></td><td>The list filtered by role and status (<code>role=none</code>: users without a role)</td></tr>
   <tr><td><code>/usersPage.html?sort=-experience&amp;page=2&amp;limit=5</code></td><td>Sorted by experience, most first; page 2 with 5 rows per page. Page sizes other than 5, 10, 25 and 50 are ignored</td></tr>
+  <tr><td><code>/usersPage.html?view=scroll</code></td><td>The list with infinite scroll instead of pages</td></tr>
   <tr><td><code>/usersPage.html?import=1</code></td><td>The Import dialog</td></tr>
   <tr><td><code>/users/4</code></td><td>User 4's detail page</td></tr>
   <tr><td><code>/usersPage.html?new=1</code></td><td>The Add user dialog</td></tr>
@@ -626,20 +636,22 @@ type Mutation {
 <table>
   <tr><th>Where</th><th>Test ids</th></tr>
   <tr><td>Sign-in page</td><td><code>logo</code>, <code>page-title</code>, <code>theme-toggle</code>, <code>login-form</code>, <code>username-input</code>, <code>password-input</code>, <code>toggle-password</code>, <code>login-submit</code>, <code>login-error</code>, <code>demo-account</code>, <code>use-demo-account</code>, <code>swagger-link</code>, <code>graphql-link</code>, <code>github-link</code></td></tr>
-  <tr><td>Users page header</td><td><code>logo</code>, <code>nav-users</code>, <code>nav-api-docs</code>, <code>nav-graphql</code>, <code>theme-toggle</code>, <code>current-user</code>, <code>current-user-avatar</code>, <code>current-user-name</code>, <code>logout-button</code></td></tr>
-  <tr><td>Users list</td><td><code>page-title</code>, <code>user-count</code>, <code>add-user-button</code>, <code>search-input</code>, <code>role-filter</code>, <code>status-filter</code>, <code>clear-filters</code>, <code>refresh-button</code>, <code>import-button</code>, <code>export-button</code>, <code>reset-data-button</code>, <code>users-table</code>, <code>loading-row</code>, <code>workspace-info</code>, <code>workspace-id</code></td></tr>
+  <tr><td>Users page header</td><td><code>logo</code>, <code>nav-users</code>, <code>nav-api-docs</code>, <code>nav-graphql</code>, <code>network-button</code> (<code>data-delay</code>, <code>data-chaos</code>), <code>network-indicator</code>, <code>theme-toggle</code>, <code>current-user</code>, <code>current-user-avatar</code>, <code>current-user-name</code>, <code>logout-button</code></td></tr>
+  <tr><td>Users list</td><td><code>page-title</code>, <code>user-count</code>, <code>add-user-button</code>, <code>search-input</code>, <code>role-filter</code>, <code>status-filter</code>, <code>clear-filters</code>, <code>refresh-button</code>, <code>import-button</code>, <code>export-button</code>, <code>reset-data-button</code>, <code>users-table</code>, <code>table-loading</code>, <code>loading-row</code>, <code>workspace-info</code>, <code>workspace-id</code></td></tr>
   <tr><td>Table header</td><td><code>select-all-checkbox</code>, <code>sort-name</code>, <code>sort-role</code>, <code>sort-status</code>, <code>sort-experience</code>, <code>sort-username</code> (each <code>data-direction</code> is <code>ascending</code>, <code>descending</code> or <code>none</code>; the <code>th</code> has <code>aria-sort</code>)</td></tr>
   <tr><td>Each row (<code>user-row</code>)</td><td><code>row-checkbox</code>, <code>avatar</code>, <code>user-name</code> (a link to the detail page), <code>user-email</code>, <code>user-role</code>, <code>user-status</code>, <code>user-experience</code> (<code>data-value</code> in years), <code>user-username</code>, <code>edit-user-button</code>, <code>delete-user-button</code>, or <code>protected-badge</code></td></tr>
   <tr><td>Selection bar</td><td><code>bulk-bar</code>, <code>selected-count</code>, <code>bulk-export-button</code>, <code>bulk-delete-button</code>, <code>clear-selection</code></td></tr>
-  <tr><td>Pagination</td><td><code>pagination</code>, <code>pagination-summary</code>, <code>page-size-select</code>, <code>page-prev</code>, <code>page-next</code>, <code>page-button</code> (with <code>data-page</code>; the current one has <code>aria-current="page"</code>)</td></tr>
+  <tr><td>Pagination</td><td><code>pagination</code>, <code>pagination-summary</code>, <code>view-pages</code>, <code>view-scroll</code> (<code>aria-pressed</code>), <code>page-size-select</code>, <code>page-prev</code>, <code>page-next</code>, <code>page-button</code> (with <code>data-page</code>; the current one has <code>aria-current="page"</code>)</td></tr>
+  <tr><td>Infinite scroll</td><td><code>scroll-status</code>, <code>scroll-loading</code>, <code>scroll-error</code>, <code>scroll-error-text</code>, <code>scroll-retry</code>, <code>scroll-end</code></td></tr>
+  <tr><td>Network dialog</td><td><code>network-dialog</code>, <code>network-form</code>, <code>network-dialog-close</code>, <code>network-error</code>, <code>network-delay-select</code>, <code>network-chaos-toggle</code>, <code>network-cancel</code>, <code>network-save</code></td></tr>
   <tr><td>Import dialog</td><td><code>import-dialog</code>, <code>import-form</code>, <code>import-dialog-close</code>, <code>import-dropzone</code>, <code>import-browse</code>, <code>import-file-input</code>, <code>import-file-name</code>, <code>import-sample-link</code>, <code>import-error</code>, <code>import-error-message</code>, <code>import-error-rows</code>, <code>import-error-row</code> (with <code>data-row</code> and <code>data-field</code>), <code>import-cancel</code>, <code>import-submit</code></td></tr>
   <tr><td>Detail page</td><td><code>back-link</code>, <code>detail-loading</code>, <code>user-detail</code>, <code>detail-avatar</code>, <code>detail-name</code>, <code>detail-email</code>, <code>detail-edit-button</code>, <code>detail-delete-button</code>, <code>detail-protected-badge</code>, <code>detail-id</code>, <code>detail-username</code>, <code>detail-status</code>, <code>detail-role</code>, <code>detail-country</code>, <code>detail-dob</code>, <code>detail-experience</code>, <code>detail-skills</code>, <code>detail-skill</code>, <code>detail-bio</code> (role, country, date of birth and experience carry the raw value in <code>data-value</code>; empty fields have <code>data-empty="true"</code>), <code>detail-state</code>, <code>detail-state-title</code>, <code>detail-state-text</code>, <code>detail-state-action</code></td></tr>
   <tr><td>Empty / error states</td><td><code>table-state</code>, <code>table-state-title</code>, <code>table-state-text</code>, <code>table-state-action</code></td></tr>
-  <tr><td>Add / edit dialog</td><td><code>user-dialog</code>, <code>user-form</code>, <code>user-dialog-title</code>, <code>user-dialog-close</code>, <code>user-form-error</code>, <code>user-name-input</code>, <code>user-email-input</code>, <code>user-username-input</code>, <code>user-password-input</code>, <code>password-hint</code>, <code>user-dialog-cancel</code>, <code>user-dialog-save</code></td></tr>
+  <tr><td>Add / edit dialog</td><td><code>user-dialog</code>, <code>user-form</code>, <code>user-dialog-title</code>, <code>user-dialog-close</code>, <code>user-form-error</code>, <code>user-name-input</code>, <code>user-email-input</code>, <code>user-username-input</code>, <code>user-username-status</code> (<code>data-state</code>), <code>user-password-input</code>, <code>password-hint</code>, <code>user-dialog-cancel</code>, <code>user-dialog-save</code></td></tr>
   <tr><td>Profile controls</td><td><code>user-role-select</code>, <code>country-combobox</code>, <code>user-country-input</code>, <code>user-country-value</code>, <code>country-listbox</code>, <code>country-option</code> (with <code>data-value</code>), <code>country-loading</code>, <code>country-no-results</code>, <code>country-error</code>, <code>user-status-group</code>, <code>user-status-&lt;value&gt;</code>, <code>user-skills-group</code>, <code>user-skill-&lt;value&gt;</code>, <code>user-dob-input</code>, <code>user-experience-slider</code>, <code>user-experience-value</code>, <code>user-bio-input</code>, <code>user-bio-counter</code>, <code>avatar-dropzone</code>, <code>avatar-browse</code>, <code>user-avatar-input</code>, <code>avatar-preview</code>, <code>avatar-file-name</code>, <code>avatar-remove</code></td></tr>
   <tr><td>Field errors</td><td><code>user-&lt;field&gt;-error</code> for <code>name</code>, <code>email</code>, <code>username</code>, <code>password</code>, <code>role</code>, <code>country</code>, <code>dob</code>, <code>experience</code>, <code>status</code>, <code>skills</code>, <code>bio</code>, <code>avatar</code>. The invalid control (or group) has <code>aria-invalid="true"</code>.</td></tr>
   <tr><td>Confirm dialog</td><td><code>confirm-dialog</code>, <code>confirm-title</code>, <code>confirm-message</code>, <code>confirm-cancel</code>, <code>confirm-ok</code></td></tr>
-  <tr><td>Toasts</td><td><code>toasts</code> (container), <code>toast-success</code>, <code>toast-error</code></td></tr>
+  <tr><td>Toasts</td><td><code>toasts</code> (container), <code>toast-success</code>, <code>toast-error</code>, each with <code>toast-message</code> and <code>toast-close</code></td></tr>
 </table>
 </section>
 
@@ -652,6 +664,31 @@ type Mutation {
   <li><strong>Known hosts</strong> listed as Swagger servers in <code>swagger.js</code>: localhost, <code>raspberrypi.local:9899</code>, and a Render deployment. The first server entry is the relative <code>/api</code>, so “Try it out” always calls the server you're viewing.</li>
   <li><strong>Port:</strong> <code>PORT</code> environment variable, default 9899. In a pipeline, start the app, then poll <code>GET /api/health</code> until it returns 200 before running tests.</li>
 </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="timing">
+<h2>Waiting and timing</h2>
+<p>Timing is the main cause of flaky tests. The server can be made slow or unreliable on purpose so you can practise proper waits, and see for yourself why a fixed <code>sleep()</code> is wrong: too short and the test fails, too long and every run is slow. The rules are in <code>middleware/timing.js</code>, which runs for every <code>/api</code> and <code>/graphql</code> request (not for pages or static files).</p>
+<h3>Slowing down and breaking responses</h3>
+<table>
+  <tr><th>Setting</th><th>Values</th><th>Effect</th></tr>
+  <tr><td><code>x-delay</code> header or <code>?delay=</code></td><td>Milliseconds, 0–30000 (<code>1500</code>), or a range (<code>500-3000</code>)</td><td>Waits that long (a random amount in the range) before handling the request. <code>X-Delay-Applied</code> on the response says how long</td></tr>
+  <tr><td><code>x-chaos</code> header or <code>?chaos=</code></td><td>A rate from 0 to 1; <code>on</code> = 0.2, <code>off</code> = 0</td><td>With rate <em>r</em>: chance <em>r</em> of a 500 <code>{"message": "Chaos mode: simulated server error. Try again."}</code> (GraphQL gets <code>{"errors": […]}</code>), and chance <em>r</em> of an extra 1.5–4 s wait. <code>X-Chaos</code> is <code>error</code> or <code>slow</code> when it acted</td></tr>
+  <tr><td>Saved for the workspace</td><td><code>PUT /api/test/timing</code>, or the <em>Network</em> button</td><td>Used when the request sends neither header nor parameter, for requests with a valid API key. Never for <code>/api/test/*</code>, so a test can always turn it off. <code>POST /api/test/reset</code> clears it</td></tr>
+</table>
+<p>A header beats the parameter, which beats the saved setting; <code>x-delay: 0</code> turns a saved delay off for one request. A bad value is a 400 with <code>field</code> <code>delay</code> or <code>chaos</code>. Saved settings belong to one workspace, so parallel tests don't slow each other down.</p>
+<h3>What to wait for in the UI</h3>
+<table>
+  <tr><th>Situation</th><th>Playwright</th><th>Selenium</th></tr>
+  <tr><td>List loading (<code>table-loading</code>, <code>loading-row</code>)</td><td>Just use the rows: <code>expect(getByTestId('user-row')).toHaveCount(10)</code> retries until they arrive. Or <code>expect(getByTestId('table-loading')).toBeHidden()</code></td><td><code>wait.until(invisibilityOfElementLocated(...table-loading))</code>, then read rows</td></tr>
+  <tr><td>Buttons disabled until the server answers</td><td><code>click()</code> already waits for an enabled button; assert <code>toBeEnabled()</code> / <code>toHaveAttribute('aria-busy', 'true')</code></td><td><code>elementToBeClickable</code>, or <code>attributeToBe(button, "aria-busy", "true")</code></td></tr>
+  <tr><td>Username check (<code>user-username-status</code> with <code>data-state</code> <code>checking</code>, <code>available</code>, <code>taken</code> or <code>unknown</code>)</td><td><code>expect(status).toHaveAttribute('data-state', 'available')</code>, then click Save</td><td><code>attributeToBe(status, "data-state", "available")</code></td></tr>
+  <tr><td>Toasts that go away by themselves (4 s)</td><td><code>expect(getByTestId('toast-success')).toContainText('Added')</code> right after the action; <code>toBeHidden()</code> to wait for it to leave</td><td>Wait for visibility straight away; a slow test can miss it. <code>toast-close</code> dismisses it</td></tr>
+  <tr><td>Infinite scroll (<code>?view=scroll</code>)</td><td>Loop: <code>getByTestId('scroll-status').scrollIntoViewIfNeeded()</code> (or <code>mouse.wheel</code>), then <code>expect(rows).not.toHaveCount(before)</code>, until <code>scroll-end</code> is visible</td><td><code>scrollIntoView</code> via JavaScript or <code>Actions.scrollToElement</code>, then wait until the row count grows</td></tr>
+  <tr><td>Chaos: something fails</td><td>Assert <code>toast-error</code>, <code>table-state</code> (<em>Couldn't load users</em>) or <code>scroll-error</code>, then click <code>table-state-action</code> / <code>scroll-retry</code>. <code>expect.poll</code> or <code>toPass()</code> to retry an API call</td><td>A <code>FluentWait</code> that ignores the failure and retries</td></tr>
+</table>
+<p>Waiting for the network directly works too: <code>page.waitForResponse(r =&gt; r.url().includes('/api/users') &amp;&amp; r.ok())</code>. Set the delay through the API in <code>beforeEach</code> and turn it off again with <code>POST /api/test/reset</code>.</p>
 </section>
 
 <!-- ============================================================ -->

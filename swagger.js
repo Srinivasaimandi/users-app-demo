@@ -65,7 +65,12 @@ const options = {
         "The same x-api-key header is required for GraphQL at /graphql. Login keys expire after 24 hours. " +
         "Passwords are never returned in responses. " +
         "Each login key works on its own workspace (a private copy of the users); send an x-workspace " +
-        "header to choose one by name. To use a workspace in \"Try it out\", click Authorize and fill in Workspace.",
+        "header to choose one by name. To use a workspace in \"Try it out\", click Authorize and fill in Workspace. " +
+        "Timing practice: any endpoint (REST or GraphQL) waits first when sent an x-delay header or ?delay= parameter " +
+        "(milliseconds up to 30000, or a range such as 500-3000 for a random wait), and x-chaos / ?chaos= " +
+        "(a rate from 0 to 1, or on = 0.2) makes it randomly fail with a 500 or answer slowly. " +
+        "PUT /test/timing saves both for the whole workspace. Delayed responses carry X-Delay-Applied; " +
+        "X-Chaos says what chaos mode did (error or slow). An invalid value is a 400.",
     },
     servers: [
       {
@@ -132,6 +137,19 @@ const options = {
                 },
               },
             },
+          },
+        },
+        TimingSettings: {
+          type: "object",
+          properties: {
+            workspace: { type: "string" },
+            delay: {
+              type: "string",
+              nullable: true,
+              example: "500-3000",
+              description: 'Milliseconds ("1500") or a random range ("500-3000"); null when off',
+            },
+            chaos: { type: "number", example: 0.2, description: "Chance of a 500 error, and again of a slow answer; 0 when off" },
           },
         },
         ValidationError: {

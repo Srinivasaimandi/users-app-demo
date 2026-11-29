@@ -41,6 +41,12 @@ This repository contains demo users app developed to server the automation purpo
 - Need more rows? `POST /api/test/seed` with `{"keepSampleUsers": true, "generate": 40}` adds 40 made-up users.
 - `GET /api/health` returns 200 once the server is ready. Set `PORT` to run on another port.
 
+## ⏱️ Practising waits (slow and flaky responses)
+- Any API endpoint, REST or GraphQL, waits before answering when you send an `x-delay` header or `?delay=` parameter: milliseconds (`1500`, up to 30000) or a range for a random wait (`500-3000`). The response says how long in `X-Delay-Applied`.
+- **Chaos mode**: `x-chaos` / `?chaos=` with a rate from 0 to 1 (`on` = 0.2). With rate 0.2, about 1 request in 5 fails with a 500 and another 1 in 5 takes 1.5–4 s longer. `X-Chaos` says which happened.
+- `PUT /api/test/timing` with `{"delay": "500-3000", "chaos": 0.2}` saves both for your workspace, so every call slows down, including the web UI's own. The **Network** button in the header does the same. `/api/test/*` is never slowed, and `POST /api/test/reset` turns it all off.
+- The UI has plenty to wait for: a loading bar and placeholder rows, buttons that are disabled and spin until the server answers, a username availability check that appears a moment after you stop typing (Save stays disabled until it's done), toasts that dismiss themselves after 4 seconds, and an infinite-scroll view of the table (`/usersPage.html?view=scroll`) that loads 10 more users as you reach the bottom.
+
 
 
 

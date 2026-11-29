@@ -49,7 +49,8 @@
   async function countryName(code) {
     if (!code) return null;
     try {
-      const response = await fetch(`/api/countries?q=${encodeURIComponent(code)}`);
+      const response = await fetch(`/api/countries?q=${encodeURIComponent(code)}`, { headers: window.App.headers() });
+      if (!response.ok) return code;
       const list = await response.json();
       const match = list.find((c) => c.code === code);
       return match ? match.name : code;
@@ -146,12 +147,15 @@
       confirmLabel: "Delete user",
     });
     if (!ok) return;
+    const button = $("detail-delete");
+    window.App.setBusy(button, true);
     try {
       await api(`/api/users/${user.id}`, { method: "DELETE" });
       window.App.flash(`Deleted ${user.name}`);
       window.location.href = backLink.href;
     } catch (error) {
       if (!window.App.isLeaving()) toast(error.message, "error");
+      window.App.setBusy(button, false);
     }
   });
 

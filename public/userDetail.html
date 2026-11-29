@@ -28,6 +28,10 @@
         <a class="topnav-link" href="/graphql" data-testid="nav-graphql" target="_blank">GraphQL <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
       </nav>
       <div class="topbar-right">
+        <button type="button" class="btn btn-ghost btn-sm network-btn" id="network-button" data-testid="network-button" aria-label="Network settings" data-tooltip="Network">
+          <i class="fas fa-gauge-high" aria-hidden="true"></i>
+          <span class="network-indicator" id="network-indicator" data-testid="network-indicator" hidden></span>
+        </button>
         <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle data-testid="theme-toggle" aria-label="Switch to dark theme" aria-pressed="false">
           <i class="fas fa-moon" aria-hidden="true"></i>
         </button>
@@ -113,6 +117,37 @@
       <div class="dialog-actions">
         <button class="btn" value="cancel" id="confirm-cancel" data-testid="confirm-cancel">Cancel</button>
         <button class="btn btn-danger" value="confirm" id="confirm-ok" data-testid="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Network settings: slow responses and chaos mode for this workspace -->
+  <dialog class="dialog" id="network-dialog" data-testid="network-dialog" aria-labelledby="network-title" aria-describedby="network-text">
+    <form class="dialog-inner" id="network-form" data-testid="network-form" novalidate>
+      <div class="dialog-head">
+        <div>
+          <h2 class="dialog-title" id="network-title">Network</h2>
+          <p class="dialog-text" id="network-text">Make the server slow or unreliable to practise waiting in tests. Applies to every API call in your workspace until you change it.</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" data-close data-testid="network-dialog-close" aria-label="Close">
+          <i class="fas fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="alert" id="network-error" data-testid="network-error" role="alert" hidden></div>
+      <div class="field">
+        <label class="label" for="network-delay">Response delay</label>
+        <select class="input select" id="network-delay" data-testid="network-delay-select" name="delay"></select>
+      </div>
+      <label class="switch-row">
+        <input type="checkbox" class="checkbox" id="network-chaos" data-testid="network-chaos-toggle" name="chaos" aria-describedby="network-chaos-hint" />
+        <span>
+          <span class="switch-title">Chaos mode</span>
+          <span class="hint" id="network-chaos-hint">About 1 request in 5 fails with a server error, and another 1 in 5 takes a few extra seconds.</span>
+        </span>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-close data-testid="network-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="network-save" data-testid="network-save">Save</button>
       </div>
     </form>
   </dialog>

@@ -122,6 +122,48 @@ router.get('/search', userController.searchUsers);
 
 /**
  * @swagger
+ * /users/username-available:
+ *   get:
+ *     summary: Check whether a username is free
+ *     description: >
+ *       The Add/Edit form calls this as you type a username. Usernames match exactly
+ *       (case-sensitive), as when saving.
+ *     tags: [Users]
+ *     parameters:
+ *       - in: query
+ *         name: username
+ *         required: true
+ *         schema:
+ *           type: string
+ *         example: johndoe
+ *       - in: query
+ *         name: exceptId
+ *         schema:
+ *           type: integer
+ *         description: Ignore this user (the one being edited)
+ *     responses:
+ *       200:
+ *         description: Whether the username is free
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 username:
+ *                   type: string
+ *                 available:
+ *                   type: boolean
+ *       400:
+ *         description: username missing or repeated, or exceptId not a whole number
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationError'
+ */
+router.get('/username-available', userController.usernameAvailable);
+
+/**
+ * @swagger
  * /users/count:
  *   get:
  *     summary: Get user count

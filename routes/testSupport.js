@@ -8,7 +8,8 @@
 
 const express = require("express");
 const User = require("../models/User");
-const { getData, saveData, resetData, seedUsers, maxUserId } = require("../utils/dataUtils");
+const { getData, saveData, resetData, seedUsers, maxUserId, getTiming, setTiming } = require("../utils/dataUtils");
+const { parseDelay, parseChaos, describeDelay } = require("../middleware/timing");
 const {
   PROTECTED_USER_IDS,
   validateNewUser,
@@ -56,6 +57,7 @@ router.get("/workspace", (req, res) => {
  * /test/reset:
  *   post:
  *     summary: Reset the current workspace to the sample users
+ *     description: Also turns off the workspace's saved timing settings (delay and chaos).
  *     tags: [Test support]
  *     parameters:
  *       - $ref: '#/components/parameters/Workspace'
@@ -76,6 +78,7 @@ router.get("/workspace", (req, res) => {
  */
 router.post("/reset", (req, res) => {
   resetData(req.workspace);
+  setTiming(req.workspace, null);
   res.json({
     message: "Workspace reset to the sample users.",
     workspace: req.workspace,
@@ -158,6 +161,91 @@ router.post("/seed", (req, res) => {
     workspace: req.workspace,
     users: data.users.map(User.toPublic),
   });
+});
+
+function timingResponse(workspace) {
+  const saved = getTiming(workspace) || { delay: null, chaos: 0 };
+  return { workspace, delay: describeDelay(saved.delay), chaos: saved.chaos };
+}
+
+/**
+ * @swagger
+ * /test/timing:
+ *   get:
+ *     summary: The workspace's saved delay and chaos settings
+ *     tags: [Test support]
+ *     parameters:
+ *       - $ref: '#/components/parameters/Workspace'
+ *     responses:
+ *       200:
+ *         description: The saved settings
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/TimingSettings'
+ */
+router.get("/timing", (req, res) => {
+  res.json(timingResponse(req.workspace));
+});
+
+/**
+ * @swagger
+ * /test/timing:
+ *   put:
+ *     summary: Slow down or break every API call in this workspace
+ *     description: >
+ *       Saves a delay and a chaos rate for the workspace. They then apply to every REST and
+ *       GraphQL call made with an API key for this workspace, including the web UI's own calls,
+ *       until changed or until POST /test/reset. They never apply to /test/* endpoints.
+ *       A request's own x-delay / x-chaos header (or ?delay= / ?chaos=) takes precedence.
+ *       Both fields replace what was saved; a missing field means off.
+ *     tags: [Test support]
+ *     parameters:
+ *       - $ref: '#/components/parameters/Workspace'
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               delay:
+ *                 oneOf:
+ *                   - type: integer
+ *                   - type: string
+ *                 nullable: true
+ *                 example: 500-3000
+ *                 description: Milliseconds (0-30000), or a range "min-max" for a random delay. null or 0 for none
+ *               chaos:
+ *                 oneOf:
+ *                   - type: number
+ *                   - type: boolean
+ *                   - type: string
+ *                 nullable: true
+ *                 example: 0.2
+ *                 description: Rate from 0 to 1, true or "on" (0.2), false or "off" (0)
+ *     responses:
+ *       200:
+ *         description: Saved
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/TimingSettings'
+ *       400:
+ *         description: Invalid delay or chaos
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationError'
+ */
+router.put("/timing", (req, res) => {
+  const body = req.body || {};
+  const delay = parseDelay(body.delay);
+  if (delay.error) return res.status(400).json(delay.error);
+  const chaos = parseChaos(body.chaos);
+  if (chaos.error) return res.status(400).json(chaos.error);
+  const off = delay.value === null && chaos.value === 0;
+  setTiming(req.workspace, off ? null : { delay: delay.value, chaos: chaos.value });
+  res.json(timingResponse(req.workspace));
 });
 
 module.exports = router;

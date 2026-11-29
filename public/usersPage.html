@@ -27,6 +27,10 @@
         <a class="topnav-link" href="/graphql" data-testid="nav-graphql" target="_blank">GraphQL <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
       </nav>
       <div class="topbar-right">
+        <button type="button" class="btn btn-ghost btn-sm network-btn" id="network-button" data-testid="network-button" aria-label="Network settings" data-tooltip="Network">
+          <i class="fas fa-gauge-high" aria-hidden="true"></i>
+          <span class="network-indicator" id="network-indicator" data-testid="network-indicator" hidden></span>
+        </button>
         <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle data-testid="theme-toggle" aria-label="Switch to dark theme" aria-pressed="false">
           <i class="fas fa-moon" aria-hidden="true"></i>
         </button>
@@ -94,6 +98,9 @@
         <button type="button" class="btn btn-ghost btn-sm" id="clear-selection" data-testid="clear-selection">Clear selection</button>
       </div>
 
+      <!-- Shown while the list is being fetched -->
+      <div class="progress" id="table-loading" data-testid="table-loading" role="progressbar" aria-label="Loading users" hidden></div>
+
       <table class="table" id="users-table" data-testid="users-table">
         <thead>
           <tr>
@@ -118,13 +125,29 @@
         <button type="button" class="btn btn-sm" id="state-action" data-testid="table-state-action" hidden></button>
       </div>
 
+      <!-- Infinite scroll: the next rows load when this comes into view -->
+      <div class="scroll-foot" id="scroll-foot" data-testid="scroll-status" hidden>
+        <p class="scroll-msg" id="scroll-loading" data-testid="scroll-loading" hidden>
+          <span class="spinner" aria-hidden="true"></span>Loading more users…
+        </p>
+        <p class="scroll-msg is-error" id="scroll-error" data-testid="scroll-error" hidden>
+          <span id="scroll-error-text" data-testid="scroll-error-text"></span>
+          <button type="button" class="btn btn-sm" id="scroll-retry" data-testid="scroll-retry">Try again</button>
+        </p>
+        <p class="scroll-msg" id="scroll-end" data-testid="scroll-end" hidden>That's everyone.</p>
+      </div>
+
       <div class="table-foot" id="pagination" data-testid="pagination" hidden>
         <p class="table-foot-summary" id="pagination-summary" data-testid="pagination-summary" aria-live="polite"></p>
-        <label class="page-size">
+        <div class="segmented" role="group" aria-label="Show more rows by">
+          <button type="button" class="segmented-btn" id="view-pages" data-testid="view-pages" data-view="pages" aria-pressed="true">Pages</button>
+          <button type="button" class="segmented-btn" id="view-scroll" data-testid="view-scroll" data-view="scroll" aria-pressed="false">Scroll</button>
+        </div>
+        <label class="page-size" id="page-size-field">
           <span>Rows per page</span>
           <select class="input select select-sm" id="page-size" data-testid="page-size-select"></select>
         </label>
-        <nav class="pager" aria-label="Pagination">
+        <nav class="pager" id="pager" aria-label="Pagination">
           <button type="button" class="btn btn-ghost btn-icon" id="page-prev" data-testid="page-prev" aria-label="Previous page">
             <i class="fas fa-chevron-left" aria-hidden="true"></i>
           </button>
@@ -173,7 +196,9 @@
           <div class="field-row">
             <div class="field">
               <label class="label" for="user-username">Username</label>
-              <input class="input" id="user-username" data-testid="user-username-input" name="username" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="user-username-error" />
+              <input class="input" id="user-username" data-testid="user-username-input" name="username" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="user-username-status user-username-error" />
+              <!-- Filled in a moment after typing stops, by GET /api/users/username-available -->
+              <p class="field-status" id="user-username-status" data-testid="user-username-status" data-state="idle" aria-live="polite" hidden></p>
               <p class="field-error" id="user-username-error" data-testid="user-username-error" hidden></p>
             </div>
             <div class="field">
@@ -330,6 +355,37 @@
       <div class="dialog-actions">
         <button class="btn" value="cancel" id="confirm-cancel" data-testid="confirm-cancel">Cancel</button>
         <button class="btn btn-danger" value="confirm" id="confirm-ok" data-testid="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Network settings: slow responses and chaos mode for this workspace -->
+  <dialog class="dialog" id="network-dialog" data-testid="network-dialog" aria-labelledby="network-title" aria-describedby="network-text">
+    <form class="dialog-inner" id="network-form" data-testid="network-form" novalidate>
+      <div class="dialog-head">
+        <div>
+          <h2 class="dialog-title" id="network-title">Network</h2>
+          <p class="dialog-text" id="network-text">Make the server slow or unreliable to practise waiting in tests. Applies to every API call in your workspace until you change it.</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" data-close data-testid="network-dialog-close" aria-label="Close">
+          <i class="fas fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="alert" id="network-error" data-testid="network-error" role="alert" hidden></div>
+      <div class="field">
+        <label class="label" for="network-delay">Response delay</label>
+        <select class="input select" id="network-delay" data-testid="network-delay-select" name="delay"></select>
+      </div>
+      <label class="switch-row">
+        <input type="checkbox" class="checkbox" id="network-chaos" data-testid="network-chaos-toggle" name="chaos" aria-describedby="network-chaos-hint" />
+        <span>
+          <span class="switch-title">Chaos mode</span>
+          <span class="hint" id="network-chaos-hint">About 1 request in 5 fails with a server error, and another 1 in 5 takes a few extra seconds.</span>
+        </span>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-close data-testid="network-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="network-save" data-testid="network-save">Save</button>
       </div>
     </form>
   </dialog>

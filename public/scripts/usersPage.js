@@ -1,8 +1,9 @@
-// Users page: a table of users with search, filters, sorting, paging, row
-// selection, bulk delete, CSV export and import, plus the add/edit dialog.
+// Users page: a table of users with search, filters, sorting, paging (or
+// infinite scroll), row selection, bulk delete, CSV export and import, plus
+// the add/edit dialog.
 (() => {
   if (!window.App.initPage()) return;
-  const { $, api, toast, hueOf, initialsOf, isProtected, icon } = window.App;
+  const { $, api, toast, hueOf, initialsOf, isProtected, icon, setBusy } = window.App;
   const { ROLES, STATUSES, labelOf } = window.UserOptions;
   const Query = window.UserQuery;
   // Same rule as utils/userValidation.js
@@ -31,6 +32,13 @@
     pagePrev: $("page-prev"),
     pageNext: $("page-next"),
     refresh: $("refresh-btn"),
+    tableLoading: $("table-loading"),
+    scrollFoot: $("scroll-foot"),
+    scrollLoading: $("scroll-loading"),
+    scrollError: $("scroll-error"),
+    scrollEnd: $("scroll-end"),
+    pageSizeField: $("page-size-field"),
+    pager: $("pager"),
     userDialog: $("user-dialog"),
     userForm: $("user-form"),
     userTitle: $("user-dialog-title"),
@@ -55,9 +63,10 @@
   let loadError = "";
   const isLeaving = () => window.App.isLeaving();
 
-  // What the table shows. Kept in the URL (?q=&role=&status=&sort=&page=&limit=)
+  // What the table shows. Kept in the URL (?q=&role=&status=&sort=&page=&limit=&view=)
   // so tests and bookmarks can open any view directly.
   const view = {
+    mode: "pages", // or "scroll": rows load in batches from the API as you scroll
     q: "",
     role: "",
     status: "",
@@ -86,8 +95,9 @@
       role: view.role || null,
       status: view.status || null,
       sort: Query.sortParam(view.sort) || null,
-      page: view.page > 1 ? view.page : null,
+      page: view.page > 1 && view.mode === "pages" ? view.page : null,
       limit: view.limit !== Query.DEFAULT_PAGE_SIZE ? view.limit : null,
+      view: view.mode === "scroll" ? "scroll" : null,
     });
   }
 
@@ -107,6 +117,8 @@
     view.page = (read("page") || {}).page || 1;
     const limit = (read("limit") || {}).limit;
     view.limit = Query.PAGE_SIZES.includes(limit) ? limit : Query.DEFAULT_PAGE_SIZE;
+    view.mode = params.get("view") === "scroll" ? "scroll" : "pages";
+    if (view.mode === "scroll") view.page = 1;
     el.search.value = view.q;
     el.roleFilter.value = view.role;
     el.statusFilter.value = view.status;
@@ -149,8 +161,94 @@
     Object.assign(view, changes);
     if (!("page" in changes)) view.page = 1;
     if ("q" in changes || "role" in changes || "status" in changes) pruneSelection();
+    // Infinite scroll starts again from the top
+    resetScroll();
     saveViewToUrl();
     render();
+  }
+
+  // ---------- Infinite scroll ----------
+  //
+  // In scroll mode the rows come from the API, SCROLL_BATCH at a time
+  // (GET /api/users?…&page=n&limit=10), each batch fetched when the bottom of
+  // the list comes into view. The total still comes from the full list.
+
+  const SCROLL_BATCH = 10;
+  const scroll = {
+    rows: [], // the users loaded so far, in table order
+    loading: false,
+    done: false,
+    error: "",
+    request: 0, // bumped to ignore answers for an older view
+    minPage: 1,
+  };
+
+  function resetScroll() {
+    scroll.request++;
+    scroll.rows = [];
+    scroll.loading = false;
+    scroll.done = false;
+    scroll.error = "";
+    scroll.minPage = 1;
+  }
+
+  // Search, filters and sort as API parameters
+  function listParams() {
+    const params = new URLSearchParams();
+    if (view.q.trim()) params.set("q", view.q.trim());
+    if (view.role) params.set("role", view.role);
+    if (view.status) params.set("status", view.status);
+    if (view.sort) params.set("sort", Query.sortParam(view.sort));
+    return params;
+  }
+
+  async function loadMore() {
+    if (view.mode !== "scroll" || loading || loadError || scroll.loading || scroll.done) return;
+    const request = scroll.request;
+    scroll.loading = true;
+    scroll.error = "";
+    renderScrollFoot();
+    try {
+      // The page that holds the first row not loaded yet. Rows deleted since
+      // shift later rows back, so this may overlap rows we have: skip those.
+      const page = Math.max(Math.floor(scroll.rows.length / SCROLL_BATCH) + 1, scroll.minPage);
+      const params = listParams();
+      params.set("page", page);
+      params.set("limit", SCROLL_BATCH);
+      const batch = (await api(`/api/users?${params}`)) || []; // 204 when past the end
+      if (request !== scroll.request) return;
+      const have = new Set(scroll.rows.map((user) => user.id));
+      const fresh = batch.filter((user) => !have.has(user.id) && !window.App.isHidden(user));
+      scroll.rows.push(...fresh);
+      scroll.done = batch.length < SCROLL_BATCH;
+      // Nothing new in a full page (only the admin, or rows we had): move on
+      scroll.minPage = fresh.length === 0 ? page + 1 : 1;
+    } catch (error) {
+      if (request !== scroll.request || isLeaving()) return;
+      scroll.error = error.message || "Something went wrong.";
+    } finally {
+      if (request === scroll.request && !isLeaving()) {
+        scroll.loading = false;
+        render();
+      }
+    }
+  }
+
+  // Keeps loading while the bottom of the list is on screen
+  function loadMoreIfVisible() {
+    // After a failure, only Try again loads more (no retry loop)
+    if (view.mode !== "scroll" || el.scrollFoot.hidden || scroll.error) return;
+    if (el.scrollFoot.getBoundingClientRect().top < window.innerHeight) loadMore();
+  }
+
+  function renderScrollFoot() {
+    const active = view.mode === "scroll" && !loading && !loadError && matchingUsers().length > 0;
+    el.scrollFoot.hidden = !active;
+    el.scrollLoading.hidden = !(active && scroll.loading);
+    el.scrollError.hidden = !(active && scroll.error && !scroll.loading);
+    $("scroll-error-text").textContent = `Couldn't load more users: ${scroll.error}`;
+    el.scrollEnd.hidden = !(active && scroll.done && !scroll.loading);
+    el.scrollFoot.setAttribute("aria-busy", String(active && scroll.loading));
   }
 
   function setSearch(value) {
@@ -390,9 +488,15 @@
     const { total, page, limit, totalPages } = result;
     el.pagination.hidden = total === 0;
     if (total === 0) return;
-    const first = (page - 1) * limit + 1;
-    const last = Math.min(total, page * limit);
-    el.pageSummary.textContent = `Showing ${first}–${last} of ${total}`;
+    document.querySelectorAll(".segmented-btn").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.view === view.mode));
+    });
+    const scrolling = view.mode === "scroll";
+    el.pageSizeField.hidden = scrolling;
+    el.pager.hidden = scrolling;
+    const first = scrolling ? Math.min(1, scroll.rows.length) : (page - 1) * limit + 1;
+    const last = scrolling ? scroll.rows.length : Math.min(total, page * limit);
+    el.pageSummary.textContent = scrolling && last === 0 ? `${total} users` : `Showing ${first}–${last} of ${total}`;
     el.pageSummary.dataset.first = String(first);
     el.pageSummary.dataset.last = String(last);
     el.pageSummary.dataset.total = String(total);
@@ -431,22 +535,25 @@
       el.pagination.hidden = true;
       el.bulkBar.hidden = true;
       el.exportBtn.disabled = true;
+      renderScrollFoot();
       setState();
       return;
     }
 
     let result = Query.queryUsers(listed, { ...currentQuery(), page: view.page, limit: view.limit });
     // A page past the end (after a delete, or from the URL) goes to the last page
-    if (view.page > result.totalPages) {
+    if (view.mode === "pages" && view.page > result.totalPages) {
       view.page = result.totalPages;
       saveViewToUrl();
       result = Query.queryUsers(listed, { ...currentQuery(), page: view.page, limit: view.limit });
     }
 
-    el.tbody.replaceChildren(...result.users.map(buildRow));
+    const rows = visibleRows(result);
+    el.tbody.replaceChildren(...rows.map(buildRow));
     el.exportBtn.disabled = loadError !== "" || result.total === 0;
     renderPagination(loadError ? { total: 0 } : result);
-    renderSelection(result.users);
+    renderSelection(rows);
+    renderScrollFoot();
 
     if (loadError) {
       setState({
@@ -471,6 +578,13 @@
     } else {
       setState();
     }
+    // The first batch, or more if the list doesn't fill the screen yet
+    if (view.mode === "scroll" && !loadError) loadMoreIfVisible();
+  }
+
+  // The rows on screen: this page, or everything scrolled in so far
+  function visibleRows(result) {
+    return view.mode === "scroll" ? scroll.rows : result.users;
   }
 
   function clearSearch() {
@@ -478,11 +592,15 @@
     el.search.focus();
   }
 
+  // Fetches every user. Placeholder rows show on the first load; a refresh
+  // keeps the list in place under a progress bar. Refresh is disabled meanwhile.
   async function load() {
     loadError = "";
-    // Placeholders only on the first load; a refresh keeps the list in place
     loading = users.length === 0;
     el.refresh.classList.add("is-spinning");
+    el.refresh.disabled = true;
+    el.tableLoading.hidden = false;
+    el.table.setAttribute("aria-busy", "true");
     render();
     try {
       const data = await api("/api/users");
@@ -494,7 +612,11 @@
       if (!isLeaving()) loadError = error.message || "Something went wrong.";
     } finally {
       loading = false;
+      resetScroll();
       el.refresh.classList.remove("is-spinning");
+      el.refresh.disabled = false;
+      el.tableLoading.hidden = true;
+      el.table.removeAttribute("aria-busy");
       if (!isLeaving()) render();
     }
   }
@@ -637,6 +759,63 @@
   }
   el.fields.bio.addEventListener("input", updateBioCounter);
 
+  // ----- Username: checked with the server as you type -----
+  //
+  // A moment after typing stops, GET /api/users/username-available says
+  // whether the username is free. Save stays disabled while the check runs
+  // and while the username is taken. If the check fails, saving still works
+  // and the server checks again.
+
+  const usernameUi = { status: $("user-username-status"), timer: null, request: 0, state: "idle" };
+  let saving = false;
+
+  function updateSaveButton() {
+    const waiting = usernameUi.state === "checking" || usernameUi.state === "taken";
+    el.userSave.disabled = saving || waiting;
+  }
+
+  function setUsernameState(state, text = "") {
+    usernameUi.state = state;
+    usernameUi.status.dataset.state = state;
+    usernameUi.status.textContent = text;
+    usernameUi.status.hidden = !text;
+    updateSaveButton();
+  }
+
+  function stopUsernameCheck() {
+    clearTimeout(usernameUi.timer);
+    usernameUi.request++;
+  }
+
+  function checkUsername() {
+    stopUsernameCheck();
+    const request = usernameUi.request;
+    const username = el.fields.username.value.trim();
+    if (!username || (editingUser && username === editingUser.username)) {
+      setUsernameState("idle");
+      return;
+    }
+    setUsernameState("checking", "Checking availability…");
+    usernameUi.timer = setTimeout(async () => {
+      const params = new URLSearchParams({ username });
+      if (editingUser) params.set("exceptId", editingUser.id);
+      try {
+        const result = await api(`/api/users/username-available?${params}`);
+        if (request !== usernameUi.request) return;
+        if (result.available) {
+          setUsernameState("available", `${username} is available`);
+        } else {
+          setUsernameState("taken");
+          setFieldError("username", `${username} is already taken.`);
+        }
+      } catch (_) {
+        if (request !== usernameUi.request || isLeaving()) return;
+        setUsernameState("unknown", "Couldn't check availability");
+      }
+    }, 400);
+  }
+  el.fields.username.addEventListener("input", checkUsername);
+
   // ----- Country: searchable dropdown -----
   //
   // Typing waits briefly, then asks GET /api/countries?q= and lists the
@@ -657,7 +836,7 @@
 
   async function loadCountryNames() {
     try {
-      const response = await fetch("/api/countries");
+      const response = await fetch("/api/countries", { headers: window.App.headers() });
       const list = await response.json();
       list.forEach((c) => countryNames.set(c.code, c.name));
     } catch (_) {
@@ -743,7 +922,7 @@
     countryStatus("Searching…", "country-loading");
     country.timer = setTimeout(async () => {
       try {
-        const response = await fetch(`/api/countries?q=${encodeURIComponent(query)}`);
+        const response = await fetch(`/api/countries?q=${encodeURIComponent(query)}`, { headers: window.App.headers() });
         if (!response.ok) throw new Error();
         const list = await response.json();
         if (request !== country.request) return;
@@ -986,6 +1165,8 @@
     updateBioCounter();
     showAvatar();
 
+    stopUsernameCheck();
+    setUsernameState("idle");
     el.userDialog.showModal();
     $("user-dialog").querySelector(".dialog-body").scrollTop = 0;
     el.fields.name.focus();
@@ -994,6 +1175,7 @@
 
   el.userDialog.addEventListener("close", () => {
     closeCountryList();
+    stopUsernameCheck();
     updateUrl({ new: null, edit: null });
   });
 
@@ -1075,15 +1257,19 @@
     if (editingUser && !values.password) delete values.password;
     if (avatarChanged) values.avatar = avatarValue;
 
-    el.userSave.disabled = true;
+    saving = true;
+    setBusy(el.userSave, true);
     try {
       if (editingUser) {
         const updated = await api(`/api/users/${editingUser.id}`, { method: "PUT", body: JSON.stringify(values) });
         users = users.map((user) => (user.id === updated.id ? updated : user));
+        updateScrollRow(updated);
         toast(`Saved changes to ${updated.name}`);
       } else {
         const created = await api("/api/users", { method: "POST", body: JSON.stringify(values) });
         users.push(created);
+        // Where it lands depends on the sort, so scrolling starts again
+        resetScroll();
         toast(`Added ${created.name}`);
       }
       el.userDialog.close();
@@ -1091,29 +1277,52 @@
     } catch (error) {
       if (!isLeaving()) showFormError(error.message, error.field);
     } finally {
-      el.userSave.disabled = false;
+      saving = false;
+      setBusy(el.userSave, false);
+      updateSaveButton();
     }
   });
 
   // ---------- Actions ----------
 
+  // An edited user stays where it is in the scrolled list, unless it no longer matches
+  function updateScrollRow(updated) {
+    if (!scroll.rows.some((user) => user.id === updated.id)) return;
+    const stillMatches = Query.queryUsers([updated], currentQuery()).users.length > 0;
+    scroll.rows = stillMatches
+      ? scroll.rows.map((user) => (user.id === updated.id ? updated : user))
+      : scroll.rows.filter((user) => user.id !== updated.id);
+  }
+
+  function removeUsers(ids) {
+    users = users.filter((user) => !ids.has(user.id));
+    scroll.rows = scroll.rows.filter((user) => !ids.has(user.id));
+    for (const id of ids) selected.delete(id);
+  }
+
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-  async function deleteUser(user) {
+  // The row's buttons are disabled, and its delete button spins, until the server answers
+  async function deleteUser(user, button) {
     const ok = await window.App.confirmAction({
       title: `Delete ${user.name}?`,
       text: `${user.name} (${user.username}) will no longer be able to sign in. This can't be undone.`,
       confirmLabel: "Delete user",
     });
     if (!ok) return;
+    const row = button.closest("tr");
+    row.setAttribute("aria-busy", "true");
+    row.querySelectorAll("button, input").forEach((control) => (control.disabled = true));
+    setBusy(button, true);
     try {
       await api(`/api/users/${user.id}`, { method: "DELETE" });
-      users = users.filter((u) => u.id !== user.id);
-      selected.delete(user.id);
-      render();
+      removeUsers(new Set([user.id]));
       toast(`Deleted ${user.name}`);
     } catch (error) {
       if (!isLeaving()) toast(error.message, "error");
+    } finally {
+      // Rebuilds the rows, so a failed delete gets working buttons back
+      if (!isLeaving()) render();
     }
   }
 
@@ -1129,21 +1338,20 @@
     });
     if (!ok) return;
     const button = $("bulk-delete");
-    button.disabled = true;
+    setBusy(button, true);
     try {
       const result = await api("/api/users/bulk-delete", {
         method: "POST",
         body: JSON.stringify({ ids: chosen.map((user) => user.id) }),
       });
-      const deleted = new Set(result.deleted);
-      users = users.filter((user) => !deleted.has(user.id));
+      removeUsers(new Set(result.deleted));
       selected.clear();
       render();
       toast(`Deleted ${plural(result.count, "user")}`);
     } catch (error) {
       if (!isLeaving()) toast(error.message, "error");
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
     }
   }
 
@@ -1153,14 +1361,14 @@
     const params = new URLSearchParams();
     params.set("ids", list.map((user) => user.id).join(","));
     if (view.sort) params.set("sort", Query.sortParam(view.sort));
-    button.disabled = true;
+    setBusy(button, true);
     try {
       const count = await window.App.download(`/api/users/export?${params}`, "users.csv");
       toast(`Exported ${plural(count, "user")}`);
     } catch (error) {
       if (!isLeaving()) toast(error.message, "error");
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
       render();
     }
   }
@@ -1172,6 +1380,8 @@
       confirmLabel: "Reset data",
     });
     if (!ok) return;
+    const button = $("reset-btn");
+    setBusy(button, true);
     try {
       await api("/api/users/reset-data", { method: "PUT" });
       selected.clear();
@@ -1180,6 +1390,8 @@
       if (!loadError) toast("Data reset to the sample users");
     } catch (error) {
       if (!isLeaving()) toast(error.message, "error");
+    } finally {
+      setBusy(button, false);
     }
   }
 
@@ -1271,7 +1483,7 @@
     e.preventDefault();
     if (!importFile) return;
     showImportError("");
-    importUi.submit.disabled = true;
+    setBusy(importUi.submit, true);
     importUi.dialog.setAttribute("aria-busy", "true");
     try {
       const text = await importFile.text();
@@ -1286,6 +1498,7 @@
     } catch (error) {
       if (!isLeaving()) showImportError(error.message, error.details || []);
     } finally {
+      setBusy(importUi.submit, false);
       importUi.submit.disabled = !importFile;
       importUi.dialog.removeAttribute("aria-busy");
     }
@@ -1305,12 +1518,14 @@
       render();
     }
     if (target.dataset.action === "edit") openUserDialog(user);
-    if (target.dataset.action === "delete") deleteUser(user);
+    if (target.dataset.action === "delete") deleteUser(user, target);
   });
 
   // Selects (or clears) every selectable row on this page
   el.selectAll.addEventListener("change", () => {
-    const pageUsers = Query.queryUsers(listedUsers(), { ...currentQuery(), page: view.page, limit: view.limit }).users;
+    const pageUsers = visibleRows(
+      Query.queryUsers(listedUsers(), { ...currentQuery(), page: view.page, limit: view.limit })
+    );
     for (const user of pageUsers.filter(selectable)) {
       if (el.selectAll.checked) selected.add(user.id);
       else selected.delete(user.id);
@@ -1330,6 +1545,23 @@
   el.pagePrev.addEventListener("click", () => changeView({ page: Math.max(1, view.page - 1) }));
   el.pageNext.addEventListener("click", () => changeView({ page: view.page + 1 }));
   el.pageSize.addEventListener("change", () => changeView({ limit: Number(el.pageSize.value) }));
+  document.querySelectorAll(".segmented-btn").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (button.dataset.view !== view.mode) changeView({ mode: button.dataset.view });
+    });
+  });
+  $("scroll-retry").addEventListener("click", () => {
+    scroll.error = "";
+    loadMore();
+  });
+  // Loads the next batch when the bottom of the list scrolls into view
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMoreIfVisible();
+    }).observe(el.scrollFoot);
+  } else {
+    window.addEventListener("scroll", loadMoreIfVisible, { passive: true });
+  }
   el.roleFilter.addEventListener("change", () => changeView({ role: el.roleFilter.value }));
   el.statusFilter.addEventListener("change", () => changeView({ status: el.statusFilter.value }));
   el.clearFilters.addEventListener("click", () => {
