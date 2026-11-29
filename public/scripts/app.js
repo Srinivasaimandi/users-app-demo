@@ -1,11 +1,17 @@
-// Shared by the signed-in pages (users list and user detail): the API key,
-// API calls, the header (with the Network settings), avatars, busy buttons,
-// toasts and the confirm dialog.
+// Shared by the signed-in pages (users list and user detail): who is signed
+// in, API calls, the header (with the Network settings), avatars, busy
+// buttons, toasts and the confirm dialog.
 // Exposes window.App; load it before the page's own script.
+//
+// Signing in sets an HttpOnly "session" cookie, which the browser sends with
+// every API call, so this file never sees the key. GET /api/me says who the
+// cookie belongs to and what they may do.
 (() => {
+  // Older tests put an API key here instead of signing in. It still works:
+  // it's sent as x-api-key, with the workspace below.
   const TOKEN_KEY = "x-api-token";
-  const USERNAME_KEY = "users-app-username";
-  // Set by the sign-in page; the server also remembers it for the login key
+  // The browser's workspace: the sign-in, register and inbox pages use it.
+  // Kept in step with the session's workspace once signed in.
   const WORKSPACE_KEY = "users-app-workspace";
   // A message for the next page to show as a toast (e.g. after deleting on the detail page)
   const FLASH_KEY = "users-app-flash";
@@ -17,15 +23,17 @@
   const TOAST_MS = 4000;
 
   const $ = (id) => document.getElementById(id);
-  const token = localStorage.getItem(TOKEN_KEY);
+  const legacyToken = localStorage.getItem(TOKEN_KEY);
   let leaving = false;
+  // GET /api/me: { username, name, access, workspace, expiresAt, ... }
+  let me = null;
 
-  // The key is missing or no longer valid (e.g. the server restarted): back to sign in
-  function goToLogin() {
+  // Not signed in, or the session ended: back to sign in. reason ("expired",
+  // "signed-out") makes the sign-in page say why.
+  function goToLogin(reason) {
     leaving = true;
     localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USERNAME_KEY);
-    window.location.href = "/index.html";
+    window.location.href = reason ? `/index.html?reason=${reason}` : "/index.html";
   }
 
   function showWorkspace(workspace) {
@@ -35,10 +43,14 @@
     info.hidden = false;
   }
 
+  // The session cookie goes with every request by itself; a legacy key needs headers
   function headers(extra = {}) {
-    const result = { "Content-Type": "application/json", "x-api-key": token, ...extra };
-    const workspace = localStorage.getItem(WORKSPACE_KEY);
-    if (workspace) result["x-workspace"] = workspace;
+    const result = { "Content-Type": "application/json", ...extra };
+    if (legacyToken) {
+      result["x-api-key"] = legacyToken;
+      const workspace = localStorage.getItem(WORKSPACE_KEY);
+      if (workspace) result["x-workspace"] = workspace;
+    }
     return result;
   }
 
@@ -47,7 +59,8 @@
     const response = await fetch(path, { ...options, headers: headers(options.headers) });
     showWorkspace(response.headers.get("x-workspace"));
     if (response.status === 401) {
-      goToLogin();
+      const data = await response.json().catch(() => null);
+      goToLogin(data && data.code === "SESSION_EXPIRED" ? "expired" : null);
       throw new Error("Your session has expired.");
     }
     if (!response.ok) {
@@ -278,31 +291,46 @@
 
   // ---------- Page setup ----------
 
-  // Header (who is signed in, log out) and dialog closing; returns false if not signed in
-  function initPage() {
-    if (!token) {
-      leaving = true;
-      window.location.replace("/index.html");
-      return false;
-    }
+  // ---------- Who is signed in ----------
+
+  function showMe() {
+    const name = me.username || "Automation key";
+    const meAvatar = avatar(name, name, "avatar-sm");
+    meAvatar.dataset.testid = "current-user-avatar";
+    $("me-avatar").replaceWith(meAvatar);
+    $("me-name").textContent = name;
+    const access = $("me-access");
+    access.textContent = me.access === "admin" ? "Admin" : "Viewer";
+    access.dataset.access = me.access;
+    $("me").hidden = false;
+    document.body.dataset.access = me.access;
+  }
+
+  // Back to sign in when the session runs out, even if nothing is clicked.
+  // (setTimeout can't wait longer than about 24 days; a request will notice after that.)
+  function watchExpiry() {
+    if (!me.expiresAt) return;
+    const wait = Date.parse(me.expiresAt) - Date.now();
+    if (wait < 2 ** 31 - 1) setTimeout(() => goToLogin("expired"), Math.max(0, wait) + 250);
+  }
+
+  // ---------- Page setup ----------
+
+  /**
+   * Header (who is signed in, log out) and dialog closing. Resolves to the
+   * signed-in session (GET /api/me), or null when not signed in, in which
+   * case the page is already on its way to the sign-in page.
+   */
+  async function initPage() {
     $("logout-link").addEventListener("click", async () => {
       try {
-        // Revoke the key on the server so it can't be reused
-        await fetch("/api/logout", { method: "POST", headers: { "x-api-key": token } });
+        // Revokes the key on the server so it can't be reused, and clears the cookie
+        await fetch("/api/logout", { method: "POST", headers: headers() });
       } catch (_) {
         // Sign out locally even if the server can't be reached
       }
-      goToLogin();
+      goToLogin("signed-out");
     });
-
-    const me = localStorage.getItem(USERNAME_KEY);
-    if (me) {
-      const meAvatar = avatar(me, me, "avatar-sm");
-      meAvatar.dataset.testid = "current-user-avatar";
-      $("me-avatar").replaceWith(meAvatar);
-      $("me-name").textContent = me;
-      $("me").hidden = false;
-    }
 
     // Close buttons, and clicks on the dimmed backdrop
     document.querySelectorAll("dialog").forEach((dialog) => {
@@ -310,9 +338,20 @@
         if (e.target === dialog || e.target.closest("[data-close]")) dialog.close();
       });
     });
+
+    try {
+      me = await api("/api/me");
+    } catch (_) {
+      // A 401 is already going to the sign-in page; anything else (the server is down) too
+      if (!leaving) goToLogin();
+      return null;
+    }
+    if (!legacyToken && me.workspace) localStorage.setItem(WORKSPACE_KEY, me.workspace);
+    showMe();
+    watchExpiry();
     initNetwork();
     showFlash();
-    return true;
+    return me;
   }
 
   window.App = {
@@ -322,6 +361,8 @@
     download,
     initPage,
     isLeaving: () => leaving,
+    // Admins can change users; viewers only read (the server enforces it too)
+    canEdit: () => Boolean(me && me.access === "admin"),
     initialsOf,
     hueOf,
     avatar,

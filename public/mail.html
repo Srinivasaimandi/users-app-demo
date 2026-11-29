@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inbox · Users App</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Ccircle cx='16' cy='12.5' r='4.5' fill='white'/%3E%3Cpath d='M8 25c1.2-4.4 4.3-6.5 8-6.5s6.8 2.1 8 6.5' fill='white'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <!-- Served at /mail, so every path here is absolute -->
+  <link rel="stylesheet" href="/styles/app.css" />
+  <script src="/scripts/theme.js"></script>
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="logo" href="/" data-testid="logo">
+        <span class="logo-mark" aria-hidden="true"><i class="fas fa-user"></i></span>
+        <span>Users App</span>
+      </a>
+      <nav class="topnav" aria-label="Main">
+        <a class="topnav-link" href="/usersPage.html" data-testid="nav-users">Users</a>
+        <a class="topnav-link" href="/playground/" data-testid="nav-playground">Playground</a>
+        <a class="topnav-link is-active" href="/mail" data-testid="nav-inbox" aria-current="page">Inbox</a>
+      </nav>
+      <div class="topbar-right">
+        <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle data-testid="theme-toggle" aria-label="Switch to dark theme" aria-pressed="false">
+          <i class="fas fa-moon" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container page">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title" data-testid="page-title">Inbox <span class="count" id="mail-count" data-testid="mail-count"></span></h1>
+        <p class="page-sub">Emails the app sends, such as reset links and sign-in codes. Nothing leaves the server.</p>
+      </div>
+      <div class="toolbar-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="mail-refresh" data-testid="mail-refresh">
+          <i class="fas fa-rotate-right" aria-hidden="true"></i>Refresh
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="mail-clear" data-testid="mail-clear">
+          <i class="fas fa-trash-can" aria-hidden="true"></i>Empty inbox
+        </button>
+      </div>
+    </div>
+
+    <section class="card mail" aria-label="Inbox">
+      <ul class="mail-list" id="mail-list" data-testid="mail-list" aria-label="Messages"></ul>
+      <div class="mail-pane" id="mail-pane">
+        <div class="state" id="mail-empty" data-testid="mail-empty">
+          <span class="state-icon" aria-hidden="true"><i class="fas fa-inbox"></i></span>
+          <p class="state-title" id="mail-empty-title" data-testid="mail-empty-title">Loading…</p>
+          <p class="state-text" id="mail-empty-text" data-testid="mail-empty-text"></p>
+        </div>
+        <article class="mail-message" id="mail-message" data-testid="mail-message" hidden>
+          <h2 class="mail-subject" id="mail-subject" data-testid="mail-subject"></h2>
+          <p class="mail-meta">To <span id="mail-to" data-testid="mail-to"></span> · <time id="mail-date" data-testid="mail-date"></time></p>
+          <div class="mail-body" id="mail-body" data-testid="mail-body"></div>
+        </article>
+      </div>
+    </section>
+
+    <p class="page-foot" data-testid="workspace-info">
+      Workspace <code id="workspace-id" data-testid="workspace-id">…</code>
+      · each browser has its own inbox · new mail appears by itself
+    </p>
+  </main>
+
+  <script src="/scripts/mail.js"></script>
+</body>
+
+</html>

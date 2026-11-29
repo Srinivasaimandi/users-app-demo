@@ -14,13 +14,14 @@
  *   2. the ?delay= / ?chaos= query parameter;
  *   3. the settings saved for the request's workspace (PUT /api/test/timing,
  *      or the Network button in the UI). Saved settings need a valid API key
- *      and never apply to /api/test/*, so they can always be turned off again.
+ *      and never apply to /api/test/* (so they can always be turned off again)
+ *      or to /api/me (so the signed-in pages can always start).
  *
  * Responses that were held up say so in X-Delay-Applied (milliseconds), and
  * X-Chaos says what chaos mode did ("error" or "slow").
  */
 
-const { isValidApiKey } = require("./auth");
+const { isValidApiKey, apiKeyOf } = require("./auth");
 const { resolveWorkspace } = require("./workspace");
 const { getTiming } = require("../utils/dataUtils");
 
@@ -98,8 +99,10 @@ function requested(req, header, param) {
 
 // The workspace's saved settings, if they apply to this request
 function savedTiming(req) {
-  if (/^\/api\/test(\/|$)/.test(req.originalUrl.split("?")[0])) return null;
-  if (!isValidApiKey(req.header("x-api-key"))) return null;
+  // Never for the test endpoints (so they can always be turned off again) or for
+  // GET /api/me, which every signed-in page calls first to find out who you are
+  if (/^\/api\/(test(\/|$)|me$)/.test(req.originalUrl.split("?")[0])) return null;
+  if (!isValidApiKey(apiKeyOf(req))) return null;
   const { workspace, error } = resolveWorkspace(req);
   return error ? null : getTiming(workspace);
 }

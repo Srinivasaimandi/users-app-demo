@@ -19,9 +19,13 @@ This repository contains demo users app developed to server the automation purpo
 **NOTE**: To know more about this demo api, start the app and then read the [swagger-api-docs][4]
 
 ## 🔑 Authentication
-- Get an API key from `POST /api/login` with a username and password, then send it in the `x-api-key` header.
-- The key is required for every `/api/users` and `/api/test` endpoint **and for GraphQL** at `/graphql`. In the GraphQL explorer, add it under *Headers*.
-- `POST /api/login` returns `{apiKey, workspace}`. Login keys expire after 24 hours and are cleared when the server restarts. `POST /api/logout` revokes a key straight away.
+- Get an API key from `POST /api/login` with a username and password, then send it in the `x-api-key` header. Login also sets the same key as an HttpOnly `session` cookie, which works in place of the header; the web UI uses the cookie.
+- The key (or cookie) is required for every `/api/users` and `/api/test` endpoint **and for GraphQL** at `/graphql`. In the GraphQL explorer, add it under *Headers*.
+- `POST /api/login` returns `{apiKey, workspace, expiresAt}`. Sessions last 24 hours, or 30 days with `"rememberMe": true` (which also makes the cookie survive closing the browser). Change the defaults with the `SESSION_TTL_SECONDS` and `REMEMBER_ME_TTL_SECONDS` environment variables, or for one workspace with `PUT /api/test/session {"ttlSeconds": 10}`. `POST /api/logout` revokes a key straight away. `GET /api/me` says who is signed in.
+- **Roles**: every user has `access`: `admin` (can change and delete users) or `viewer` (read only; anything else is a 403, in REST and GraphQL). The fixed automation key acts as an admin. In the sample data, `johndoe` and `srinivasaimandi` are admins and `janesmith` is a viewer.
+- **Registration**: `POST /api/register` (or `/register.html`) creates a viewer. Its password must have 8–64 characters, upper and lower case letters, a number and a symbol, no spaces, and must not contain the username. (Admins adding users through `POST /api/users` can still set any password.)
+- **Forgot password**: `POST /api/forgot-password` emails a reset link, valid once for 30 minutes, to the built-in fake inbox. Read it at `/mail` or with `GET /api/mail`.
+- **Two-step verification**: users with `twoFactor: true` get a 6-digit code by email after their password. Finish with `POST /api/login/verify {challenge, code}`; `POST /api/login/resend` sends a new code.
 - Passwords can be set but are never returned by the REST API or GraphQL.
 
 ## 🗂️ Data
@@ -41,10 +45,13 @@ This repository contains demo users app developed to server the automation purpo
 - Need more rows? `POST /api/test/seed` with `{"keepSampleUsers": true, "generate": 40}` adds 40 made-up users.
 - `GET /api/health` returns 200 once the server is ready. Set `PORT` to run on another port.
 
+## 🧪 Playground (browser features)
+`/playground/` needs no sign-in and has one example of each browser feature that needs its own automation API: alert/confirm/prompt dialogs, a new tab and a popup window, nested iframes, a Shadow DOM component, drag and drop (native HTML5 and a pointer-based sortable list), hover, right-click and double-click, the clipboard, geolocation and notification permissions, and HTTP oddities: Basic Auth (`/playground/basic-auth`, `practice` / `letmein`), redirects (`/playground/redirect/3`, `/playground/moved`), any status code (`/playground/status/500`), an HTML 404 page for unknown pages, and broken links and images to find.
+
 ## ⏱️ Practising waits (slow and flaky responses)
 - Any API endpoint, REST or GraphQL, waits before answering when you send an `x-delay` header or `?delay=` parameter: milliseconds (`1500`, up to 30000) or a range for a random wait (`500-3000`). The response says how long in `X-Delay-Applied`.
 - **Chaos mode**: `x-chaos` / `?chaos=` with a rate from 0 to 1 (`on` = 0.2). With rate 0.2, about 1 request in 5 fails with a 500 and another 1 in 5 takes 1.5–4 s longer. `X-Chaos` says which happened.
-- `PUT /api/test/timing` with `{"delay": "500-3000", "chaos": 0.2}` saves both for your workspace, so every call slows down, including the web UI's own. The **Network** button in the header does the same. `/api/test/*` is never slowed, and `POST /api/test/reset` turns it all off.
+- `PUT /api/test/timing` with `{"delay": "500-3000", "chaos": 0.2}` saves both for your workspace, so every call slows down, including the web UI's own. The **Network** button in the header does the same. `/api/test/*` and `GET /api/me` are never slowed by saved settings, and `POST /api/test/reset` turns it all off (it also empties the workspace's inbox and goes back to the default session length).
 - The UI has plenty to wait for: a loading bar and placeholder rows, buttons that are disabled and spin until the server answers, a username availability check that appears a moment after you stop typing (Save stays disabled until it's done), toasts that dismiss themselves after 4 seconds, and an infinite-scroll view of the table (`/usersPage.html?view=scroll`) that loads 10 more users as you reach the bottom.
 
 

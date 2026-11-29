@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Playground · Users App</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Ccircle cx='16' cy='12.5' r='4.5' fill='white'/%3E%3Cpath d='M8 25c1.2-4.4 4.3-6.5 8-6.5s6.8 2.1 8 6.5' fill='white'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="/styles/app.css" />
+  <script src="/scripts/theme.js"></script>
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="logo" href="/" data-testid="logo">
+        <span class="logo-mark" aria-hidden="true"><i class="fas fa-user"></i></span>
+        <span>Users App</span>
+      </a>
+      <nav class="topnav" aria-label="Main">
+        <a class="topnav-link" href="/usersPage.html" data-testid="nav-users">Users</a>
+        <a class="topnav-link is-active" href="/playground/" data-testid="nav-playground" aria-current="page">Playground</a>
+        <a class="topnav-link" href="/mail" data-testid="nav-inbox">Inbox</a>
+      </nav>
+      <div class="topbar-right">
+        <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle data-testid="theme-toggle" aria-label="Switch to dark theme" aria-pressed="false">
+          <i class="fas fa-moon" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container page">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title" data-testid="page-title">Playground</h1>
+        <p class="page-sub">Browser features that need their own automation API. No sign-in needed.</p>
+      </div>
+    </div>
+
+    <nav class="pg-toc" aria-label="On this page" data-testid="pg-toc">
+      <a href="#dialogs">Dialogs</a>
+      <a href="#windows">Tabs and windows</a>
+      <a href="#frames">Frames</a>
+      <a href="#shadow">Shadow DOM</a>
+      <a href="#drag">Drag and drop</a>
+      <a href="#mouse">Mouse actions</a>
+      <a href="#clipboard">Clipboard</a>
+      <a href="#permissions">Permissions</a>
+      <a href="#http">HTTP and broken things</a>
+    </nav>
+
+    <div class="pg-grid">
+
+      <!-- ===== Native dialogs ===== -->
+      <section class="card pg-card" id="dialogs" data-testid="pg-dialogs" aria-labelledby="dialogs-title">
+        <h2 class="card-title" id="dialogs-title">Dialogs</h2>
+        <div class="pg-body">
+          <p class="hint">The browser's own alert, confirm and prompt. They block the page until answered.</p>
+          <div class="pg-actions">
+            <button type="button" class="btn btn-sm" data-testid="pg-alert-button">Alert</button>
+            <button type="button" class="btn btn-sm" data-testid="pg-confirm-button">Confirm</button>
+            <button type="button" class="btn btn-sm" data-testid="pg-prompt-button">Prompt</button>
+            <button type="button" class="btn btn-sm" data-testid="pg-delayed-alert-button">Alert in 2 seconds</button>
+          </div>
+          <p class="pg-result" data-testid="pg-dialog-result" aria-live="polite">Nothing yet.</p>
+        </div>
+      </section>
+
+      <!-- ===== Tabs and windows ===== -->
+      <section class="card pg-card" id="windows" data-testid="pg-windows" aria-labelledby="windows-title">
+        <h2 class="card-title" id="windows-title">Tabs and windows</h2>
+        <div class="pg-body">
+          <p class="hint">A link that opens a new tab, and a popup window that sends a message back to this page.</p>
+          <div class="pg-actions">
+            <a class="btn btn-sm" href="/playground/new-tab.html" target="_blank" data-testid="pg-new-tab-link">
+              Open a new tab <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
+            </a>
+            <button type="button" class="btn btn-sm" data-testid="pg-popup-button">Open a popup window</button>
+          </div>
+          <p class="pg-result" data-testid="pg-window-result" aria-live="polite">Nothing yet.</p>
+        </div>
+      </section>
+
+      <!-- ===== Nested iframes ===== -->
+      <section class="card pg-card" id="frames" data-testid="pg-frames" aria-labelledby="frames-title">
+        <h2 class="card-title" id="frames-title">Frames</h2>
+        <div class="pg-body">
+          <p class="hint">A frame inside a frame. The form is in the inner one: switch into both to use it.</p>
+          <iframe class="pg-frame" id="outer-frame" name="outer-frame" data-testid="pg-outer-frame" src="/playground/frames/outer.html" title="Outer frame"></iframe>
+        </div>
+      </section>
+
+      <!-- ===== Shadow DOM ===== -->
+      <section class="card pg-card" id="shadow" data-testid="pg-shadow" aria-labelledby="shadow-title">
+        <h2 class="card-title" id="shadow-title">Shadow DOM</h2>
+        <div class="pg-body">
+          <p class="hint">This greeter is a web component. Its input and button live inside an open shadow root.</p>
+          <pg-greeter data-testid="pg-shadow-host"></pg-greeter>
+        </div>
+      </section>
+
+      <!-- ===== Drag and drop ===== -->
+      <section class="card pg-card pg-wide" id="drag" data-testid="pg-drag" aria-labelledby="drag-title">
+        <h2 class="card-title" id="drag-title">Drag and drop</h2>
+        <div class="pg-body">
+          <div class="pg-split">
+            <div>
+              <h3 class="pg-subtitle">Native HTML5: move a card to the other column</h3>
+              <div class="pg-board">
+                <div class="pg-column" data-testid="pg-drop-todo" data-column="todo">
+                  <p class="pg-column-title">To do</p>
+                  <ul class="pg-cards" data-column-list="todo">
+                    <li class="pg-dcard" draggable="true" data-testid="pg-drag-card" data-id="write-tests">Write tests</li>
+                    <li class="pg-dcard" draggable="true" data-testid="pg-drag-card" data-id="fix-bug">Fix the flaky test</li>
+                    <li class="pg-dcard" draggable="true" data-testid="pg-drag-card" data-id="review">Review the pull request</li>
+                  </ul>
+                </div>
+                <div class="pg-column" data-testid="pg-drop-done" data-column="done">
+                  <p class="pg-column-title">Done</p>
+                  <ul class="pg-cards" data-column-list="done"></ul>
+                </div>
+              </div>
+            </div>
+            <div>
+              <h3 class="pg-subtitle">Pointer events: drag to reorder</h3>
+              <ol class="pg-sortable" data-testid="pg-sortable-list" aria-label="Sortable list. Alt and an arrow key moves the focused item.">
+                <li class="pg-sort-item" tabindex="0" data-testid="pg-sortable-item" data-value="Alpha"><i class="fas fa-grip-vertical" aria-hidden="true"></i>Alpha</li>
+                <li class="pg-sort-item" tabindex="0" data-testid="pg-sortable-item" data-value="Bravo"><i class="fas fa-grip-vertical" aria-hidden="true"></i>Bravo</li>
+                <li class="pg-sort-item" tabindex="0" data-testid="pg-sortable-item" data-value="Charlie"><i class="fas fa-grip-vertical" aria-hidden="true"></i>Charlie</li>
+                <li class="pg-sort-item" tabindex="0" data-testid="pg-sortable-item" data-value="Delta"><i class="fas fa-grip-vertical" aria-hidden="true"></i>Delta</li>
+                <li class="pg-sort-item" tabindex="0" data-testid="pg-sortable-item" data-value="Echo"><i class="fas fa-grip-vertical" aria-hidden="true"></i>Echo</li>
+              </ol>
+              <p class="hint">Order: <span data-testid="pg-sortable-order"></span></p>
+            </div>
+          </div>
+          <div class="pg-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-testid="pg-drag-reset">Reset both</button>
+          </div>
+          <p class="pg-result" data-testid="pg-drag-result" aria-live="polite">Nothing yet.</p>
+        </div>
+      </section>
+
+      <!-- ===== Mouse actions ===== -->
+      <section class="card pg-card" id="mouse" data-testid="pg-mouse" aria-labelledby="mouse-title">
+        <h2 class="card-title" id="mouse-title">Mouse actions</h2>
+        <div class="pg-body">
+          <div class="pg-row">
+            <span class="pg-label">Hover</span>
+            <div class="pg-hover" data-testid="pg-hover">
+              <button type="button" class="btn btn-sm" data-testid="pg-hover-trigger" aria-haspopup="menu">
+                Account <i class="fas fa-chevron-down" aria-hidden="true"></i>
+              </button>
+              <ul class="pg-menu" role="menu" data-testid="pg-hover-menu" aria-label="Account">
+                <li role="none"><button type="button" role="menuitem" data-testid="pg-hover-item" data-value="profile">Profile</button></li>
+                <li role="none"><button type="button" role="menuitem" data-testid="pg-hover-item" data-value="settings">Settings</button></li>
+                <li role="none"><button type="button" role="menuitem" data-testid="pg-hover-item" data-value="sign-out">Sign out</button></li>
+              </ul>
+            </div>
+          </div>
+          <div class="pg-row">
+            <span class="pg-label">Right-click</span>
+            <div class="pg-target" tabindex="0" data-testid="pg-context-area" aria-describedby="pg-context-hint">Right-click this box</div>
+            <span class="sr-only" id="pg-context-hint">Or press Shift and F10</span>
+          </div>
+          <div class="pg-row">
+            <span class="pg-label">Double-click</span>
+            <span class="pg-target" tabindex="0" data-testid="pg-dblclick-target" title="Double-click to rename">untitled-file.txt</span>
+          </div>
+          <p class="pg-result" data-testid="pg-mouse-result" aria-live="polite">Nothing yet.</p>
+        </div>
+        <ul class="pg-menu pg-context" role="menu" data-testid="pg-context-menu" aria-label="File" hidden>
+          <li role="none"><button type="button" role="menuitem" data-testid="pg-context-item" data-value="copy">Copy</button></li>
+          <li role="none"><button type="button" role="menuitem" data-testid="pg-context-item" data-value="rename">Rename</button></li>
+          <li role="none"><button type="button" role="menuitem" data-testid="pg-context-item" data-value="delete">Delete</button></li>
+        </ul>
+      </section>
+
+      <!-- ===== Clipboard ===== -->
+      <section class="card pg-card" id="clipboard" data-testid="pg-clipboard" aria-labelledby="clipboard-title">
+        <h2 class="card-title" id="clipboard-title">Clipboard</h2>
+        <div class="pg-body">
+          <div class="pg-inline">
+            <input class="input" readonly value="USERS-APP-2026" data-testid="pg-copy-source" aria-label="Text to copy" />
+            <button type="button" class="btn btn-sm" data-testid="pg-copy-button">
+              <i class="fas fa-copy" aria-hidden="true"></i><span>Copy</span>
+            </button>
+          </div>
+          <div class="pg-inline">
+            <input class="input" data-testid="pg-paste-target" placeholder="Paste here" aria-label="Paste here" />
+            <button type="button" class="btn btn-sm" data-testid="pg-paste-button">Paste from clipboard</button>
+          </div>
+          <p class="pg-result" data-testid="pg-clipboard-result" aria-live="polite">Nothing yet.</p>
+        </div>
+      </section>
+
+      <!-- ===== Permissions ===== -->
+      <section class="card pg-card" id="permissions" data-testid="pg-permissions" aria-labelledby="permissions-title">
+        <h2 class="card-title" id="permissions-title">Permissions</h2>
+        <div class="pg-body">
+          <div class="pg-row">
+            <button type="button" class="btn btn-sm" data-testid="pg-geo-button"><i class="fas fa-location-dot" aria-hidden="true"></i>Show my location</button>
+            <span class="badge" data-testid="pg-geo-permission">Permission: unknown</span>
+          </div>
+          <p class="pg-result" data-testid="pg-geo-result" aria-live="polite">Nothing yet.</p>
+          <div class="pg-row">
+            <button type="button" class="btn btn-sm" data-testid="pg-notify-button"><i class="fas fa-bell" aria-hidden="true"></i>Send a notification</button>
+            <span class="badge" data-testid="pg-notify-permission">Permission: unknown</span>
+          </div>
+          <p class="pg-result" data-testid="pg-notify-result" aria-live="polite">Nothing yet.</p>
+        </div>
+      </section>
+
+      <!-- ===== HTTP, broken links and images ===== -->
+      <section class="card pg-card pg-wide" id="http" data-testid="pg-http" aria-labelledby="http-title">
+        <h2 class="card-title" id="http-title">HTTP and broken things</h2>
+        <div class="pg-body">
+          <div class="pg-split">
+            <div>
+              <h3 class="pg-subtitle">Pages the server treats specially</h3>
+              <ul class="pg-links">
+                <li><a href="/playground/basic-auth" data-testid="pg-basic-auth-link">Basic Auth</a> <span class="hint">username <code>practice</code>, password <code>letmein</code></span></li>
+                <li><a href="/playground/redirect/3" data-testid="pg-redirect-link">Three redirects in a row</a> <span class="hint">302, 302, 302</span></li>
+                <li><a href="/playground/moved" data-testid="pg-moved-link">Moved permanently</a> <span class="hint">301</span></li>
+                <li><a href="/playground/no-such-page" data-testid="pg-404-link">A page that doesn't exist</a> <span class="hint">404</span></li>
+                <li><a href="/playground/status/500" data-testid="pg-500-link">A server error</a> <span class="hint">500; any code works, e.g. /playground/status/418</span></li>
+              </ul>
+            </div>
+            <div>
+              <h3 class="pg-subtitle">Which of these links are broken?</h3>
+              <ul class="pg-links" data-testid="pg-link-list">
+                <li><a href="/playground/landing.html" data-testid="pg-link">Landing page</a></li>
+                <li><a href="/api/health" data-testid="pg-link">Health check</a></li>
+                <li><a href="/playground/old-page.html" data-testid="pg-link">Old page</a></li>
+                <li><a href="/mail" data-testid="pg-link">Inbox</a></li>
+                <li><a href="/playground/status/410" data-testid="pg-link">Archived report</a></li>
+                <li><a href="/playground/status/503" data-testid="pg-link">Status page</a></li>
+              </ul>
+            </div>
+          </div>
+          <h3 class="pg-subtitle">Which of these images are broken?</h3>
+          <div class="pg-images" data-testid="pg-image-list">
+            <img data-testid="pg-image" src="/playground/images/mountains.svg" alt="Mountains" width="120" height="80" />
+            <img data-testid="pg-image" src="/playground/images/missing.png" alt="Missing picture" width="120" height="80" />
+            <img data-testid="pg-image" src="/playground/images/waves.svg" alt="Waves" width="120" height="80" />
+            <img data-testid="pg-image" src="/playground/images/corrupt.png" alt="Damaged picture" width="120" height="80" />
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/scripts/playground.js"></script>
+</body>
+
+</html>

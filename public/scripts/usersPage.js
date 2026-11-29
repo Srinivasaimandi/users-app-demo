@@ -1,10 +1,13 @@
 // Users page: a table of users with search, filters, sorting, paging (or
 // infinite scroll), row selection, bulk delete, CSV export and import, plus
 // the add/edit dialog.
-(() => {
-  if (!window.App.initPage()) return;
+// Viewers see the same list without anything that changes users.
+(async () => {
+  if (!(await window.App.initPage())) return;
   const { $, api, toast, hueOf, initialsOf, isProtected, icon, setBusy } = window.App;
-  const { ROLES, STATUSES, labelOf } = window.UserOptions;
+  const { ROLES, STATUSES, ACCESS_LEVELS, labelOf } = window.UserOptions;
+  // Admins can add, edit, import, delete and reset; viewers only look (and export)
+  const canEdit = window.App.canEdit();
   const Query = window.UserQuery;
   // Same rule as utils/userValidation.js
   const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -55,6 +58,8 @@
       dateOfBirth: $("user-dob"),
       experience: $("user-experience"),
       bio: $("user-bio"),
+      access: $("user-access"),
+      twoFactor: $("user-two-factor"),
     },
   };
 
@@ -289,7 +294,7 @@
 
   // ---------- Selection ----------
 
-  const selectable = (user) => !isProtected(user);
+  const selectable = (user) => canEdit && !isProtected(user);
 
   function pruneSelection() {
     const keep = new Set(matchingUsers().map((user) => user.id));
@@ -357,6 +362,8 @@
       box.title = "Protected users can't be deleted";
     }
     selectCell.appendChild(box);
+    // Viewers have no checkboxes (and no actions): there is nothing they could do with them
+    if (canEdit) tr.appendChild(selectCell);
 
     const userCell = document.createElement("td");
     userCell.className = "col-user";
@@ -414,7 +421,9 @@
 
     const actionsCell = document.createElement("td");
     actionsCell.className = "col-actions";
-    if (isProtected(user)) {
+    if (!canEdit) {
+      // Nothing to offer
+    } else if (isProtected(user)) {
       const badge = document.createElement("span");
       badge.className = "badge";
       badge.dataset.testid = "protected-badge";
@@ -447,7 +456,7 @@
       actionsCell.append(editBtn, deleteBtn);
     }
 
-    tr.append(selectCell, userCell, roleCell, statusCell, experienceCell, usernameCell, actionsCell);
+    tr.append(userCell, roleCell, statusCell, experienceCell, usernameCell, actionsCell);
     return tr;
   }
 
@@ -464,6 +473,7 @@
       <td class="col-experience"><span class="skeleton" style="width:48px"></span></td>
       <td class="col-username"><span class="skeleton" style="width:100px"></span></td>
       <td class="col-actions"></td>`;
+    if (!canEdit) tr.querySelector(".col-select").remove();
     return tr;
   }
 
@@ -562,11 +572,15 @@
         action: { label: "Try again", onClick: load },
       });
     } else if (listed.length === 0) {
-      setState({
-        title: "No users yet",
-        text: "Add a user, import a CSV file, or reset the data to bring back the sample users.",
-        action: { label: "Add user", onClick: () => openUserDialog() },
-      });
+      setState(
+        canEdit
+          ? {
+              title: "No users yet",
+              text: "Add a user, import a CSV file, or reset the data to bring back the sample users.",
+              action: { label: "Add user", onClick: () => openUserDialog() },
+            }
+          : { title: "No users yet", text: "An admin can add users or bring back the sample users." }
+      );
     } else if (result.total === 0) {
       setState({
         title: "No matching users",
@@ -639,6 +653,7 @@
   // Builds the role options, status radios and skill checkboxes from userOptions.js
   function buildChoices() {
     for (const role of ROLES) el.fields.role.add(new Option(role.label, role.value));
+    for (const level of ACCESS_LEVELS) el.fields.access.add(new Option(level.label, level.value));
 
     const choice = (type, name, item, testid) => {
       const label = document.createElement("label");
@@ -677,6 +692,7 @@
     skills: { target: $("user-skills"), focus: () => skillInputs()[0] },
     bio: { target: el.fields.bio },
     avatar: { target: $("avatar-dropzone"), focus: () => $("avatar-browse") },
+    access: { target: el.fields.access },
   };
   for (const [field, parts] of Object.entries(fieldParts)) {
     parts.error = $(parts.error || `user-${field}-error`);
@@ -1158,6 +1174,8 @@
     statusInputs().forEach((input) => (input.checked = input.value === values.status));
     skillInputs().forEach((input) => (input.checked = (values.skills || []).includes(input.value)));
     el.fields.bio.value = values.bio || "";
+    el.fields.access.value = values.access || PROFILE_DEFAULTS.access;
+    el.fields.twoFactor.checked = values.twoFactor === true;
     avatarValue = values.avatar || null;
     avatarChanged = false;
     avatarFileError = "";
@@ -1182,6 +1200,11 @@
   // Opens the dialog the URL asks for (?new=1 or ?edit=<id>) once users are loaded
   function openDialogFromUrl() {
     const params = new URLSearchParams(window.location.search);
+    if (!canEdit && (params.has("new") || params.has("edit"))) {
+      toast("Viewers can't add or edit users", "error");
+      updateUrl({ new: null, edit: null });
+      return;
+    }
     if (params.has("new")) {
       openUserDialog();
       return;
@@ -1212,6 +1235,8 @@
       dateOfBirth: el.fields.dateOfBirth.value || null,
       experience: Number(el.fields.experience.value),
       bio: el.fields.bio.value.trim(),
+      access: el.fields.access.value,
+      twoFactor: el.fields.twoFactor.checked,
     });
     return values;
   }
@@ -1599,12 +1624,18 @@
     }
   });
 
+  if (!canEdit) {
+    // Hidden rather than removed, so the code below can still wire them up
+    for (const id of ["add-btn", "import-btn", "reset-btn", "bulk-bar"]) $(id).hidden = true;
+    el.selectAll.closest("th").remove();
+    $("viewer-notice").hidden = false;
+  }
   buildFilterOptions();
   readViewFromUrl();
   loadCountryNames();
   load().then(() => {
     if (loadError || isLeaving()) return;
-    if (new URLSearchParams(window.location.search).has("import")) openImportDialog();
+    if (new URLSearchParams(window.location.search).has("import") && canEdit) openImportDialog();
     else openDialogFromUrl();
   });
 })();

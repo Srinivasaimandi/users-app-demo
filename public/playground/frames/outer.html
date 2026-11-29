@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Outer frame · Users App</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles/app.css" />
+  <script src="/scripts/theme.js"></script>
+</head>
+<body class="pg-mini">
+  <main data-testid="outer-frame-page">
+    <p class="pg-mini-title" data-testid="outer-frame-title">Outer frame</p>
+    <iframe class="pg-frame pg-frame-inner" name="inner-frame" data-testid="pg-inner-frame" src="/playground/frames/inner.html" title="Inner frame"></iframe>
+  </main>
+</body>
+</html>

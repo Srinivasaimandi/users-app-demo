@@ -3,7 +3,8 @@
  */
 
 const swaggerJSDoc = require("swagger-jsdoc");
-const { ROLES, STATUSES, SKILLS, LIMITS, valuesOf } = require("./public/scripts/userOptions");
+const { ROLES, STATUSES, SKILLS, LIMITS, ACCESS_LEVELS, valuesOf } = require("./public/scripts/userOptions");
+const PasswordRules = require("./public/scripts/passwordRules");
 const { SORT_FIELDS, NO_ROLE } = require("./public/scripts/userQuery");
 
 const sortValues = Object.keys(SORT_FIELDS).flatMap((field) => [field, `-${field}`]);
@@ -45,6 +46,17 @@ const profileProperties = {
     example: "data:image/png;base64,iVBORw0KGgo...",
     description: `A PNG, JPEG, GIF or WebP image as a base64 data URL, at most ${LIMITS.avatarMaxBytes / 1024} KB. Default null`,
   },
+  access: {
+    type: "string",
+    enum: valuesOf(ACCESS_LEVELS),
+    default: "viewer",
+    description: "What the user may do once signed in: admins change and delete users, viewers only read",
+  },
+  twoFactor: {
+    type: "boolean",
+    default: false,
+    description: "Ask for a code (sent to the user's email, see GET /mail) when they sign in",
+  },
 };
 
 const accountProperties = {
@@ -62,7 +74,11 @@ const options = {
       version: "1.0.0",
       description:
         "API documentation for the Users App API. Get an API key from POST /login and click Authorize. " +
-        "The same x-api-key header is required for GraphQL at /graphql. Login keys expire after 24 hours. " +
+        "The same x-api-key header is required for GraphQL at /graphql. POST /login also sets a session cookie, " +
+        "which works in place of the header (the web UI uses it). Sessions expire after 24 hours by default " +
+        "(30 days with rememberMe); PUT /test/session shortens them for practice. " +
+        "Login keys act as the user who signed in: admins can change users, viewers get 403 for anything but reads. " +
+        "The fixed automation key acts as an admin. " +
         "Passwords are never returned in responses. " +
         "Each login key works on its own workspace (a private copy of the users); send an x-workspace " +
         "header to choose one by name. To use a workspace in \"Try it out\", click Authorize and fill in Workspace. " +
@@ -95,6 +111,12 @@ const options = {
           in: "header",
           name: "x-api-key",
           description: "API key required for all endpoints except /login and /health",
+        },
+        SessionCookie: {
+          type: "apiKey",
+          in: "cookie",
+          name: "session",
+          description: "Set by POST /login; the same value as the apiKey it returns",
         },
         Workspace: {
           type: "apiKey",
@@ -152,6 +174,35 @@ const options = {
             chaos: { type: "number", example: 0.2, description: "Chance of a 500 error, and again of a slow answer; 0 when off" },
           },
         },
+        Session: {
+          type: "object",
+          properties: {
+            apiKey: { type: "string" },
+            workspace: { type: "string" },
+            expiresAt: { type: "string", format: "date-time" },
+          },
+        },
+        Message: {
+          type: "object",
+          properties: { message: { type: "string" }, code: { type: "string", description: "Machine-readable reason, when there is one" } },
+        },
+        Mail: {
+          type: "object",
+          properties: {
+            id: { type: "string", example: "m12" },
+            to: { type: "string", format: "email" },
+            subject: { type: "string", example: "Reset your Users App password" },
+            text: { type: "string" },
+            link: { type: "string", nullable: true, description: "The link in the email, if any (password reset)" },
+            code: { type: "string", nullable: true, example: "482913", description: "The sign-in code, if any (two-step verification)" },
+            sentAt: { type: "string", format: "date-time" },
+            read: { type: "boolean" },
+          },
+        },
+        PasswordRules: {
+          type: "string",
+          description: `Registration and password resets require: ${PasswordRules.RULES.map((rule) => rule.label.toLowerCase()).join("; ")}.`,
+        },
         ValidationError: {
           type: "object",
           properties: {
@@ -200,7 +251,7 @@ const options = {
       },
     },
     // Either the key alone, or the key plus a chosen workspace
-    security: [{ ApiKeyAuth: [], Workspace: [] }, { ApiKeyAuth: [] }],
+    security: [{ ApiKeyAuth: [], Workspace: [] }, { ApiKeyAuth: [] }, { SessionCookie: [] }],
   },
   apis: ["./routes/*.js"],
 };

@@ -13,6 +13,7 @@ const {
 } = require("./utils/userValidation");
 
 const User = require("./models/User");
+const { READ_ONLY_MESSAGE } = require("./middleware/auth");
 const { parseQuery, queryUsers } = require("./public/scripts/userQuery");
 
 // Profile fields are optional; see GET /api/options for the allowed values.
@@ -26,6 +27,8 @@ const PROFILE_ARGS = `
     experience: Int
     bio: String
     avatar: String
+    access: String
+    twoFactor: Boolean
 `;
 
 const typeDefs = gql`
@@ -47,6 +50,10 @@ const typeDefs = gql`
     bio: String!
     "Image as a base64 data URL"
     avatar: String
+    "admin (can change users) or viewer (can only read)"
+    access: String!
+    "Signing in needs a code sent to the user's email"
+    twoFactor: Boolean!
   }
 
   type Query {
@@ -92,6 +99,16 @@ const typeDefs = gql`
   }
 `;
 
+// Viewers may run queries but no mutations (same rule as the REST API)
+function writable(resolve) {
+  return (parent, args, context, info) => {
+    if (!context.canWrite) {
+      throw new ForbiddenError(READ_ONLY_MESSAGE);
+    }
+    return resolve(parent, args, context, info);
+  };
+}
+
 const resolvers = {
   Query: {
     users: (_, args, { workspace }) => {
@@ -131,7 +148,7 @@ const resolvers = {
     },
   },
   Mutation: {
-    createUser: (_, args, { workspace }) => {
+    createUser: writable((_, args, { workspace }) => {
       const data = getData(workspace);
       const newUser = new User({ ...pickUserUpdates(args), id: nextUserId(data) });
       const error = validateNewUser(data.users, newUser);
@@ -141,8 +158,8 @@ const resolvers = {
       data.users.push(newUser);
       saveData(workspace, data);
       return newUser;
-    },
-    bulkAddUsers: (_, { users: newUsers }, { workspace }) => {
+    }),
+    bulkAddUsers: writable((_, { users: newUsers }, { workspace }) => {
       const data = getData(workspace);
       const addedUsers = [];
       newUsers.forEach((userData) => {
@@ -156,8 +173,8 @@ const resolvers = {
       });
       saveData(workspace, data);
       return addedUsers;
-    },
-    updateUser: (_, { id, ...args }, { workspace }) => {
+    }),
+    updateUser: writable((_, { id, ...args }, { workspace }) => {
       if (PROTECTED_USER_IDS.includes(id)) {
         throw new ForbiddenError(`User with id ${id} is restricted from editing`);
       }
@@ -172,8 +189,8 @@ const resolvers = {
       data.users[userIndex] = { ...data.users[userIndex], ...updates };
       saveData(workspace, data);
       return data.users[userIndex];
-    },
-    deleteUser: (_, { id }, { workspace }) => {
+    }),
+    deleteUser: writable((_, { id }, { workspace }) => {
       const data = getData(workspace);
       const userIndex = data.users.findIndex((u) => u.id === id);
       if (PROTECTED_USER_IDS.includes(id)) return false;
@@ -183,8 +200,8 @@ const resolvers = {
         saveData(workspace, data);
         return true;
       }
-    },
-    deleteUsers: (_, { ids }, { workspace }) => {
+    }),
+    deleteUsers: writable((_, { ids }, { workspace }) => {
       const uniqueIds = [...new Set(ids)];
       if (uniqueIds.length === 0) {
         throw new UserInputError("ids must not be empty", { field: "ids" });
@@ -201,15 +218,15 @@ const resolvers = {
       data.users = data.users.filter((u) => !uniqueIds.includes(u.id));
       saveData(workspace, data);
       return uniqueIds;
-    },
-    resetData: (_, __, { workspace }) => {
+    }),
+    resetData: writable((_, __, { workspace }) => {
       try {
         resetData(workspace);
         return true;
       } catch (error) {
         return false;
       }
-    },
+    }),
   },
 };
 

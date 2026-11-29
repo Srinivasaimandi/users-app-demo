@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Create an account · Users App</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Ccircle cx='16' cy='12.5' r='4.5' fill='white'/%3E%3Cpath d='M8 25c1.2-4.4 4.3-6.5 8-6.5s6.8 2.1 8 6.5' fill='white'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="./styles/app.css" />
+  <script src="./scripts/theme.js"></script>
+</head>
+
+<body class="auth-page">
+  <div class="auth-corner">
+    <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle data-testid="theme-toggle" aria-label="Switch to dark theme" aria-pressed="false">
+      <i class="fas fa-moon" aria-hidden="true"></i>
+    </button>
+  </div>
+
+  <main class="auth">
+    <a class="logo" href="/" data-testid="logo">
+      <span class="logo-mark" aria-hidden="true"><i class="fas fa-user"></i></span>
+      <span>Users App</span>
+    </a>
+
+    <h1 class="auth-title" data-testid="page-title">Create an account</h1>
+    <p class="auth-sub">New accounts can look at users. An admin can give you more.</p>
+
+    <div class="alert" id="register-error" data-testid="register-error" role="alert" hidden></div>
+
+    <form id="register-form" data-testid="register-form" novalidate>
+      <div class="field">
+        <label class="label" for="reg-name">Name</label>
+        <input class="input" id="reg-name" data-testid="register-name-input" name="name" type="text" autocomplete="name" required aria-describedby="reg-name-error" />
+        <p class="field-error" id="reg-name-error" data-testid="register-name-error" hidden></p>
+      </div>
+      <div class="field">
+        <label class="label" for="reg-email">Email</label>
+        <input class="input" id="reg-email" data-testid="register-email-input" name="email" type="email" autocomplete="email" required aria-describedby="reg-email-error" />
+        <p class="field-error" id="reg-email-error" data-testid="register-email-error" hidden></p>
+      </div>
+      <div class="field">
+        <label class="label" for="reg-username">Username</label>
+        <input class="input" id="reg-username" data-testid="register-username-input" name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required aria-describedby="reg-username-error" />
+        <p class="field-error" id="reg-username-error" data-testid="register-username-error" hidden></p>
+      </div>
+      <div class="field">
+        <label class="label" for="reg-password">Password</label>
+        <div class="input-wrap">
+          <input class="input" id="reg-password" data-testid="register-password-input" name="password" type="password" autocomplete="new-password" required aria-describedby="reg-rules reg-password-error" />
+          <button type="button" class="input-action" data-testid="toggle-password" data-toggle-password="reg-password" aria-label="Show password" aria-pressed="false">
+            <i class="fas fa-eye" aria-hidden="true"></i>
+          </button>
+        </div>
+        <ul class="rules" id="reg-rules" data-testid="password-rules" aria-label="Password rules"></ul>
+        <p class="field-error" id="reg-password-error" data-testid="register-password-error" hidden></p>
+      </div>
+      <div class="field">
+        <label class="label" for="reg-confirm">Confirm password</label>
+        <input class="input" id="reg-confirm" data-testid="register-confirm-input" name="confirm" type="password" autocomplete="new-password" required aria-describedby="reg-confirm-error" />
+        <p class="field-error" id="reg-confirm-error" data-testid="register-confirm-error" hidden></p>
+      </div>
+      <label class="check-row">
+        <input type="checkbox" class="checkbox" id="reg-two-factor" data-testid="register-two-factor-checkbox" name="twoFactor" aria-describedby="reg-two-factor-hint" />
+        <span>
+          Turn on two-step verification
+          <span class="hint" id="reg-two-factor-hint">Signing in will also ask for a code we email you (see the Inbox).</span>
+        </span>
+      </label>
+      <button type="submit" class="btn btn-primary btn-block" id="register-btn" data-testid="register-submit">Create account</button>
+      <p class="auth-alt">Already have an account? <a href="/" data-testid="signin-link">Sign in</a></p>
+    </form>
+  </main>
+
+  <script src="./scripts/passwordRules.js"></script>
+  <script src="./scripts/auth.js"></script>
+  <script src="./scripts/register.js"></script>
+</body>
+
+</html>

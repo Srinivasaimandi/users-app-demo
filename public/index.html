@@ -27,26 +27,51 @@
       <span>Users App</span>
     </a>
 
-    <h1 class="auth-title" data-testid="page-title">Sign in</h1>
-    <p class="auth-sub">Manage users and explore the demo API.</p>
+    <h1 class="auth-title" id="auth-title" data-testid="page-title">Sign in</h1>
+    <p class="auth-sub" id="auth-sub">Manage users and explore the demo API.</p>
 
+    <!-- Why you're here: session expired, signed out, account created, password changed -->
+    <p class="notice" id="login-notice" data-testid="login-notice" role="status" hidden></p>
     <div class="alert" id="login-error" data-testid="login-error" role="alert" hidden></div>
 
+    <!-- Step 1: username and password -->
     <form id="login-form" data-testid="login-form" novalidate>
       <div class="field">
         <label class="label" for="username-id">Username</label>
         <input type="text" id="username-id" data-testid="username-input" name="username" class="input" autocomplete="username" autocapitalize="off" spellcheck="false" required />
       </div>
       <div class="field">
-        <label class="label" for="password-id">Password</label>
+        <div class="label-row">
+          <label class="label" for="password-id">Password</label>
+          <a class="label-link" href="/forgot-password.html" id="forgot-link" data-testid="forgot-password-link">Forgot password?</a>
+        </div>
         <div class="input-wrap">
           <input type="password" id="password-id" data-testid="password-input" name="password" class="input" autocomplete="current-password" required />
-          <button type="button" class="input-action" id="toggle-password" data-testid="toggle-password" aria-label="Show password" aria-pressed="false">
+          <button type="button" class="input-action" id="toggle-password" data-testid="toggle-password" data-toggle-password="password-id" aria-label="Show password" aria-pressed="false">
             <i class="fas fa-eye" aria-hidden="true"></i>
           </button>
         </div>
       </div>
+      <label class="check-row">
+        <input type="checkbox" class="checkbox" id="remember-me" data-testid="remember-me-checkbox" name="rememberMe" />
+        <span>Remember me for 30 days</span>
+      </label>
       <button type="submit" class="btn btn-primary btn-block" id="login-btn" data-testid="login-submit">Sign in</button>
+      <p class="auth-alt">New here? <a href="/register.html" data-testid="register-link">Create an account</a></p>
+    </form>
+
+    <!-- Step 2, for users with two-step verification: the code from the email -->
+    <form id="verify-form" data-testid="verify-form" novalidate hidden>
+      <div class="field">
+        <label class="label" for="code-id">6-digit code</label>
+        <input type="text" id="code-id" data-testid="code-input" name="code" class="input input-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" spellcheck="false" required />
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" id="verify-btn" data-testid="verify-submit">Verify</button>
+      <div class="auth-row">
+        <button type="button" class="link-btn" id="resend-code" data-testid="resend-code">Send a new code</button>
+        <a href="/mail" target="_blank" data-testid="open-inbox-link">Open inbox <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+      </div>
+      <p class="auth-alt"><button type="button" class="link-btn" id="verify-back" data-testid="verify-back">Use a different account</button></p>
     </form>
 
     <div class="demo" id="login-credentials" data-testid="demo-account">
@@ -58,12 +83,15 @@
     </div>
 
     <nav class="auth-links" aria-label="Resources">
+      <a href="/playground/" data-testid="playground-link">Playground</a>
+      <a href="/mail" data-testid="inbox-link">Inbox</a>
       <a id="swagger-link" data-testid="swagger-link" href="/api-docs/" target="_blank">API docs <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
       <a id="graphql-link" data-testid="graphql-link" href="/graphql" target="_blank">GraphQL <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
       <a href="https://github.com/Srinivasaimandi/users-app-demo" data-testid="github-link">GitHub <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
     </nav>
   </main>
 
+  <script src="./scripts/auth.js"></script>
   <script src="./scripts/index.js"></script>
 </body>
 

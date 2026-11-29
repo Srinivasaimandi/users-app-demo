@@ -24,6 +24,12 @@
     { value: "suspended", label: "Suspended" },
   ];
 
+  // What a user may do once signed in: admins change and delete users, viewers only read
+  const ACCESS_LEVELS = [
+    { value: "admin", label: "Admin" },
+    { value: "viewer", label: "Viewer" },
+  ];
+
   const SKILLS = [
     { value: "javascript", label: "JavaScript" },
     { value: "typescript", label: "TypeScript" },
@@ -58,6 +64,9 @@
     experience: 0,
     bio: "",
     avatar: null,
+    // Account settings, kept with the profile so every way of saving a user handles them
+    access: "viewer",
+    twoFactor: false,
   };
 
   const valuesOf = (list) => list.map((item) => item.value);
@@ -98,6 +107,8 @@
     experience: `Experience must be a whole number of years from ${LIMITS.experienceMin} to ${LIMITS.experienceMax}`,
     bioType: "Bio must be text",
     bioLength: `Bio must be ${LIMITS.bioMaxLength} characters or fewer`,
+    access: `Access must be one of: ${valuesOf(ACCESS_LEVELS).join(", ")}`,
+    twoFactor: "twoFactor must be true or false",
   };
 
   /**
@@ -141,10 +152,17 @@
       if (typeof values.bio !== "string") fail("bio", MESSAGES.bioType);
       else if (values.bio.length > LIMITS.bioMaxLength) fail("bio", MESSAGES.bioLength);
     }
+    if (has("access") && !valuesOf(ACCESS_LEVELS).includes(values.access)) {
+      fail("access", MESSAGES.access);
+    }
+    if (has("twoFactor") && typeof values.twoFactor !== "boolean") {
+      fail("twoFactor", MESSAGES.twoFactor);
+    }
     return errors;
   }
 
   return {
+    ACCESS_LEVELS,
     ROLES,
     STATUSES,
     SKILLS,

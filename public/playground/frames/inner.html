@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inner frame · Users App</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles/app.css" />
+  <script src="/scripts/theme.js"></script>
+</head>
+<body class="pg-mini">
+  <main data-testid="inner-frame-page">
+    <p class="pg-mini-title" data-testid="inner-frame-title">Inner frame</p>
+    <form id="inner-form" class="pg-inline">
+      <input class="input" id="inner-input" data-testid="frame-input" aria-label="Your name" placeholder="Your name" autocomplete="off" />
+      <button type="submit" class="btn btn-primary btn-sm" data-testid="frame-button">Say hello</button>
+    </form>
+    <p class="pg-result" id="inner-result" data-testid="frame-result" aria-live="polite">Nothing yet.</p>
+  </main>
+  <script>
+    document.getElementById("inner-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = document.getElementById("inner-input").value.trim();
+      document.getElementById("inner-result").textContent = name ? `Hello from the inner frame, ${name}!` : "Type a name first.";
+    });
+  </script>
+</body>
+</html>

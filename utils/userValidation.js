@@ -132,7 +132,7 @@ function normalizeProfileValue(field, value) {
   if (CLEARABLE_FIELDS.includes(field) && (value === null || value === "")) return null;
   if (field === "bio" && value === null) return "";
   if (field === "country" && typeof value === "string") return value.toUpperCase();
-  if (field === "role" || field === "status") return typeof value === "string" ? value.toLowerCase() : value;
+  if (field === "role" || field === "status" || field === "access") return typeof value === "string" ? value.toLowerCase() : value;
   if (field === "skills" && Array.isArray(value)) {
     // Duplicates are dropped; order follows the list of skills, not the request
     const given = value.map((skill) => (typeof skill === "string" ? skill.trim().toLowerCase() : skill));
