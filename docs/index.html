@@ -218,6 +218,7 @@ swagger.js                <span class="c"># OpenAPI definition; scans routes/*.j
 routes/
   login.js                <span class="c"># POST /api/login, POST /api/logout (public router)</span>
   health.js               <span class="c"># GET /api/health (public)</span>
+  options.js              <span class="c"># GET /api/countries, GET /api/options (public)</span>
   testSupport.js          <span class="c"># /api/test/* setup endpoints (workspace, reset, seed)</span>
   users.js                <span class="c"># /api/users/* routes + Swagger JSDoc</span>
 controllers/
@@ -230,15 +231,17 @@ models/
 utils/
   dataUtils.js            <span class="c"># in-memory workspaces created from the seed data</span>
   userValidation.js       <span class="c"># shared validation used by REST and GraphQL</span>
+  countries.js            <span class="c"># the country list and searchCountries()</span>
 data/
   data-backup.json        <span class="c"># seed data every workspace starts from</span>
 public/                   <span class="c"># static web UI, served by express.static</span>
   index.html, usersPage.html
   scripts/index.js, scripts/usersPage.js, scripts/theme.js
+  scripts/userOptions.js  <span class="c"># roles, statuses, skills, limits and profile checks; used by browser AND server</span>
   styles/app.css
 Dockerfile, .dockerignore
 .github/workflows/docker-publish.yml</code></pre>
-<p>REST and GraphQL do not share handlers, but they share <code>utils/dataUtils.js</code> and <code>utils/userValidation.js</code>. That is where the business rules live, so change rules there and both APIs pick them up.</p>
+<p>REST and GraphQL do not share handlers, but they share <code>utils/dataUtils.js</code>, <code>utils/userValidation.js</code> and <code>public/scripts/userOptions.js</code>. That is where the business rules live, so change rules there and both APIs pick them up.</p>
 </section>
 
 <!-- ============================================================ -->
@@ -370,18 +373,33 @@ curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</c
 <!-- ============================================================ -->
 <section id="validation">
 <h2>Validation rules</h2>
-<p>All rules are in <code>utils/userValidation.js</code> and used by both APIs.</p>
+<p>All rules are in <code>utils/userValidation.js</code> and used by both APIs. The profile rules live in <code>public/scripts/userOptions.js</code>, which the browser loads too, so the form and the server give the same messages.</p>
 <table>
   <tr><th>Rule</th><th>Detail</th></tr>
-  <tr><td>Known fields only</td><td><code>pickUserUpdates()</code> keeps only <code>name</code>, <code>email</code>, <code>username</code>, <code>password</code>. Anything else in the body (including <code>id</code>) is dropped. Strings are trimmed.</td></tr>
-  <tr><td>Required on create</td><td>All four fields must be non-blank strings → <code>"All fields are required for each user"</code></td></tr>
+  <tr><td>Known fields only</td><td><code>pickUserUpdates()</code> keeps only the account fields (<code>name</code>, <code>email</code>, <code>username</code>, <code>password</code>) and the profile fields below. Anything else in the body (including <code>id</code>) is dropped. Strings are trimmed.</td></tr>
+  <tr><td>Required on create</td><td>All four account fields must be non-blank strings → <code>"All fields are required for each user"</code>. Profile fields are optional; missing ones get their defaults.</td></tr>
   <tr><td>Partial update</td><td>Only fields that are present are checked; a present field cannot be blank → <code>"&lt;field&gt; cannot be empty"</code></td></tr>
   <tr><td>Email format</td><td><code>/^[^\s@]+@[^\s@]+\.[^\s@]+$/</code>, the same check as the UI's Add User form</td></tr>
   <tr><td>Unique email</td><td>Case-insensitive. On update, the user's own email doesn't count.</td></tr>
   <tr><td>Unique username</td><td>Case-sensitive (<code>Bob</code> and <code>bob</code> can both exist)</td></tr>
   <tr><td>Protected users</td><td><code>PROTECTED_USER_IDS = [0, 3]</code> cannot be updated or deleted</td></tr>
+  <tr><td>Error shape</td><td>REST 400s are <code>{"message": "…", "field": "experience"}</code>; <code>field</code> names the field at fault. GraphQL puts it in <code>extensions.field</code>.</td></tr>
   <tr><td>User id in URL</td><td><code>parseUserId()</code> accepts digits only; <code>"4abc"</code> or <code>"-1"</code> become <code>null</code> and return 404</td></tr>
 </table>
+<h3>Profile fields</h3>
+<p>Checked only when present, so clients that send just the four account fields keep working. <code>null</code> (or <code>""</code>) clears <code>role</code>, <code>country</code>, <code>dateOfBirth</code> and <code>avatar</code>; a <code>null</code> bio becomes <code>""</code>.</p>
+<table>
+  <tr><th>Field</th><th>Default</th><th>Rule → message</th></tr>
+  <tr><td><code>role</code></td><td><code>null</code></td><td><code>developer</code>, <code>qa-engineer</code>, <code>designer</code>, <code>product-manager</code>, <code>support</code> (any case) → <code>"Role must be one of: …"</code></td></tr>
+  <tr><td><code>country</code></td><td><code>null</code></td><td>An ISO code from <code>GET /api/countries</code> (any case, stored upper case) → <code>"Country XX is not a known country code; see GET /api/countries"</code></td></tr>
+  <tr><td><code>status</code></td><td><code>"active"</code></td><td><code>active</code>, <code>invited</code>, <code>suspended</code>; can't be null → <code>"Status must be one of: …"</code></td></tr>
+  <tr><td><code>skills</code></td><td><code>[]</code></td><td>A list of <code>javascript</code>, <code>typescript</code>, <code>java</code>, <code>python</code>, <code>sql</code>, <code>selenium</code>, <code>playwright</code>, <code>api-testing</code>. Duplicates are dropped and the list is stored in that order. → <code>"Skills must be a list"</code>, <code>"Skill cobol is not one of: …"</code></td></tr>
+  <tr><td><code>dateOfBirth</code></td><td><code>null</code></td><td>A real <code>YYYY-MM-DD</code> date; the user must be 16 to 100 years old (server's local date) → <code>"Date of birth must be a real date in YYYY-MM-DD format"</code>, <code>"User must be at least 16 years old"</code>, <code>"Date of birth can't be more than 100 years ago"</code></td></tr>
+  <tr><td><code>experience</code></td><td><code>0</code></td><td>A whole number 0–40; the string <code>"5"</code> is rejected → <code>"Experience must be a whole number of years from 0 to 40"</code></td></tr>
+  <tr><td><code>bio</code></td><td><code>""</code></td><td>At most 500 characters (JavaScript <code>length</code>, so an emoji counts as 2) → <code>"Bio must be 500 characters or fewer"</code></td></tr>
+  <tr><td><code>avatar</code></td><td><code>null</code></td><td>A base64 data URL of a PNG, JPEG, GIF or WebP, at most 200 KB decoded, whose first bytes match the declared type → <code>"Avatar must be a PNG, JPEG, GIF or WebP image sent as a base64 data URL"</code>, <code>"Avatar must be 200 KB or smaller"</code>, <code>"Avatar content is not a valid PNG image"</code></td></tr>
+</table>
+<p>JSON bodies (REST and GraphQL) may be up to 1 MB so avatars fit.</p>
 </section>
 
 <!-- ============================================================ -->
@@ -393,6 +411,8 @@ curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</c
   <tr><td><span class="verb">GET</span></td><td><code>/health</code></td><td>200 <code>{status, uptimeSeconds, workspaces}</code></td><td>Public</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/login</code></td><td>200 <code>{apiKey, workspace}</code></td><td>400 bad <code>x-workspace</code>; 401 bad credentials</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/logout</code></td><td>204</td><td>Always 204, even for an unknown key</td></tr>
+  <tr><td><span class="verb">GET</span></td><td><code>/countries?q=</code></td><td>200 <code>[{code, name}]</code></td><td>Public. Name contains <code>q</code> or code equals it, ignoring case and accents; names starting with <code>q</code> first. 400 if <code>q</code> is repeated</td></tr>
+  <tr><td><span class="verb">GET</span></td><td><code>/options</code></td><td>200 <code>{roles, statuses, skills, limits}</code></td><td>Public</td></tr>
   <tr><td><span class="verb">GET</span></td><td><code>/users</code></td><td>200 array</td><td>204 if there are no users</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/users</code></td><td>201 user</td><td>400 validation</td></tr>
   <tr><td><span class="verb">POST</span></td><td><code>/users/bulk</code></td><td>201 array</td><td>400 if the body is not an array or any user fails; <strong>nothing is saved</strong></td></tr>
@@ -422,7 +442,11 @@ curl -s -X POST localhost:9899/api/logout -H 'x-api-key: 1f0c…'   # → 204</c
 <!-- ============================================================ -->
 <section id="graphql">
 <h2>GraphQL API</h2>
-<pre><code>type User { id: Int!  name: String!  email: String!  username: String! }
+<pre><code>type User {
+  id: Int!  name: String!  email: String!  username: String!
+  role: String  country: String  status: String!  skills: [String!]!
+  dateOfBirth: String  experience: Int!  bio: String!  avatar: String
+}
 
 type Query {
   users: [User!]!
@@ -432,12 +456,16 @@ type Query {
 }
 
 type Mutation {
-  createUser(name: String!, email: String!, username: String!, password: String!): User!
+  createUser(name: String!, email: String!, username: String!, password: String!, &lt;profile&gt;): User!
   bulkAddUsers(users: [NewUserInput!]!): [User!]!
-  updateUser(id: Int!, name: String, email: String, username: String, password: String): User
+  updateUser(id: Int!, name: String, email: String, username: String, password: String, &lt;profile&gt;): User
   deleteUser(id: Int!): Boolean!
   resetData: Boolean!
-}</code></pre>
+}
+
+# &lt;profile&gt; = role: String, country: String, status: String, skills: [String!],
+#             dateOfBirth: String, experience: Int, bio: String, avatar: String
+# (also on NewUserInput). Same rules as REST.</code></pre>
 <p>Example:</p>
 <pre><code>curl -s localhost:9899/graphql \
   -H 'Content-Type: application/json' \
@@ -477,7 +505,17 @@ type Mutation {
   <li>Loads <code>GET /api/users</code> on page load, showing placeholder rows until it answers. Any 401 clears the stored key and returns to the sign-in page (for example, after a server restart).</li>
   <li>Each row shows an initials avatar, the name with the email underneath, and the username. The admin user (id 0) is never shown. Protected users get a <em>Protected</em> badge instead of edit and delete buttons. <code>PROTECTED_USER_IDS</code> is duplicated here and must match <code>utils/userValidation.js</code>.</li>
   <li><strong>Search</strong> (<code>#search-input</code>) filters on the client across name, email and username, and also matches with spaces removed. Press <kbd>/</kbd> to focus it and <kbd>Esc</kbd> to clear it.</li>
-  <li><strong>Add</strong> (<code>#add-btn</code>) and <strong>Edit</strong> (the pencil on a row) open the same dialog, <code>#user-dialog</code>, with fields <code>#user-name</code>, <code>#user-email</code>, <code>#user-username</code> and <code>#user-password</code>. When editing, a blank password keeps the current one.</li>
+  <li>A second column shows the role and a status dot. A row's avatar is the uploaded picture (an <code>&lt;img&gt;</code>) when there is one.</li>
+  <li><strong>Add</strong> (<code>#add-btn</code>) and <strong>Edit</strong> (the pencil on a row) open the same dialog, <code>#user-dialog</code>. When editing, a blank password keeps the current one. The dialog has an Account section and a Profile section with one of each kind of control:
+    <ul>
+      <li><strong>Role</strong>: native <code>&lt;select&gt;</code>. <strong>Country</strong>: custom searchable dropdown (ARIA combobox). Typing waits 300 ms, calls <code>GET /api/countries?q=</code>, then lists the matches; arrow keys, <kbd>Enter</kbd> and <kbd>Esc</kbd> work, and <kbd>Esc</kbd> closes the list, not the dialog. Typed text that isn't chosen from the list doesn't count.</li>
+      <li><strong>Status</strong>: radio buttons. <strong>Skills</strong>: checkboxes. Both are built from <code>userOptions.js</code>.</li>
+      <li><strong>Date of birth</strong>: native date picker with <code>min</code>/<code>max</code> for ages 16–100. <strong>Experience</strong>: range slider 0–40, with the value shown beside the label.</li>
+      <li><strong>Bio</strong>: textarea with a live <code>n / 500</code> counter that turns red past the limit (typing past it is allowed, so the error can be practised).</li>
+      <li><strong>Avatar</strong>: file input plus a drop zone. The form accepts PNG, JPEG, GIF or WebP up to 2 MB, sends small images (≤ 200 KB and ≤ 512 px) as they are, and shrinks others to a 256 px JPEG first.</li>
+    </ul>
+  </li>
+  <li><strong>Validation happens twice.</strong> The browser checks first and shows every problem under its field. The form is stricter than the API: role, country, date of birth and at least one skill are required. What gets past it is checked again by the server; a server error (a duplicate email, or a file whose bytes don't match its type) appears in the banner at the top (<code>#user-form-error</code>) and the field at fault is outlined. Changing a field clears its error.</li>
   <li><strong>Delete</strong> and <strong>Reset data</strong> (<code>#reset-btn</code>) ask for confirmation in <code>#confirm-dialog</code> (<code>#confirm-ok</code> / <code>#confirm-cancel</code>). <strong>Refresh</strong> (<code>#refresh-btn</code>) re-fetches; <strong>Log out</strong> (<code>#logout-link</code>) calls <code>/api/logout</code> and clears the stored key.</li>
   <li>Successful actions and failures show a short toast in <code>#toasts</code>. Load failures, an empty list and searches with no results show a message in place of the table (<code>#table-state</code>).</li>
   <li>Dialogs are native <code>&lt;dialog&gt;</code> elements, so <kbd>Esc</kbd> closes them; clicking the dimmed backdrop does too.</li>
@@ -511,15 +549,30 @@ type Mutation {
   <tr><td><code>/usersPage.html?edit=4</code></td><td>The Edit dialog for user 4 (an error toast if the user is missing or protected)</td></tr>
 </table>
 <p>The URL is kept up to date as you search and open or close dialogs. It changes a moment after a dialog closes (the browser fires <code>close</code> asynchronously), so assert it with a retrying check: <code>expect(page).toHaveURL(...)</code>, or <code>ExpectedConditions.urlContains</code> in Selenium.</p>
+<h3>Automating each form control</h3>
+<table>
+  <tr><th>Control</th><th>Playwright</th><th>Selenium</th></tr>
+  <tr><td>Role (native select)</td><td><code>getByTestId('user-role-select').selectOption('qa-engineer')</code> (value or label)</td><td><code>new Select(el).selectByValue("qa-engineer")</code></td></tr>
+  <tr><td>Country (custom dropdown)</td><td><code>getByTestId('user-country-input').fill('ind')</code>, then <code>getByRole('option', {name: 'India', exact: true}).click()</code>; the click waits for the option</td><td><code>sendKeys("ind")</code>, wait until <code>[data-testid='country-option'][data-value='IN']</code> is clickable, click it</td></tr>
+  <tr><td>Status (radios)</td><td><code>getByTestId('user-status-invited').check()</code> or <code>getByLabel('Invited')</code></td><td><code>click()</code>, then assert <code>isSelected()</code></td></tr>
+  <tr><td>Skills (checkboxes)</td><td><code>getByTestId('user-skill-java').check()</code></td><td><code>click()</code> only if <code>!isSelected()</code></td></tr>
+  <tr><td>Date of birth</td><td><code>fill('1995-03-14')</code> (always ISO)</td><td><code>sendKeys</code> follows the browser's locale (e.g. <code>14031995</code> for dd/mm/yyyy); or set it with JavaScript and fire <code>input</code></td></tr>
+  <tr><td>Experience (slider)</td><td><code>fill()</code> doesn't work on ranges; focus it and <code>press('ArrowRight')</code>, or <code>press('End')</code> for 40</td><td><code>sendKeys(Keys.ARROW_RIGHT)</code>, or drag with <code>Actions</code></td></tr>
+  <tr><td>Bio</td><td><code>fill()</code>; assert <code>user-bio-counter</code></td><td><code>sendKeys()</code></td></tr>
+  <tr><td>Avatar</td><td><code>getByTestId('user-avatar-input').setInputFiles('me.png')</code>, or dispatch a <code>drop</code> with a <code>DataTransfer</code> on <code>avatar-dropzone</code>; wait for <code>avatar-preview</code></td><td><code>sendKeys("/abs/path/me.png")</code> on the (visually hidden) file input</td></tr>
+</table>
+<p>The chosen country's code is in <code>user-country-value</code> (a hidden input) and in <code>data-value</code> on <code>user-country-input</code>. The list is <code>country-listbox</code>; while it waits it shows <code>country-loading</code>, and <code>country-no-results</code> when nothing matches.</p>
 <h3><code>data-testid</code> reference</h3>
 <table>
   <tr><th>Where</th><th>Test ids</th></tr>
   <tr><td>Sign-in page</td><td><code>logo</code>, <code>page-title</code>, <code>theme-toggle</code>, <code>login-form</code>, <code>username-input</code>, <code>password-input</code>, <code>toggle-password</code>, <code>login-submit</code>, <code>login-error</code>, <code>demo-account</code>, <code>use-demo-account</code>, <code>swagger-link</code>, <code>graphql-link</code>, <code>github-link</code></td></tr>
   <tr><td>Users page header</td><td><code>logo</code>, <code>nav-users</code>, <code>nav-api-docs</code>, <code>nav-graphql</code>, <code>theme-toggle</code>, <code>current-user</code>, <code>current-user-avatar</code>, <code>current-user-name</code>, <code>logout-button</code></td></tr>
   <tr><td>Users list</td><td><code>page-title</code>, <code>user-count</code>, <code>add-user-button</code>, <code>search-input</code>, <code>refresh-button</code>, <code>reset-data-button</code>, <code>users-table</code>, <code>loading-row</code>, <code>workspace-info</code>, <code>workspace-id</code></td></tr>
-  <tr><td>Each row (<code>user-row</code>)</td><td><code>avatar</code>, <code>user-name</code>, <code>user-email</code>, <code>user-username</code>, <code>edit-user-button</code>, <code>delete-user-button</code>, or <code>protected-badge</code></td></tr>
+  <tr><td>Each row (<code>user-row</code>)</td><td><code>avatar</code>, <code>user-name</code>, <code>user-email</code>, <code>user-role</code>, <code>user-status</code>, <code>user-username</code>, <code>edit-user-button</code>, <code>delete-user-button</code>, or <code>protected-badge</code></td></tr>
   <tr><td>Empty / error states</td><td><code>table-state</code>, <code>table-state-title</code>, <code>table-state-text</code>, <code>table-state-action</code></td></tr>
   <tr><td>Add / edit dialog</td><td><code>user-dialog</code>, <code>user-form</code>, <code>user-dialog-title</code>, <code>user-dialog-close</code>, <code>user-form-error</code>, <code>user-name-input</code>, <code>user-email-input</code>, <code>user-username-input</code>, <code>user-password-input</code>, <code>password-hint</code>, <code>user-dialog-cancel</code>, <code>user-dialog-save</code></td></tr>
+  <tr><td>Profile controls</td><td><code>user-role-select</code>, <code>country-combobox</code>, <code>user-country-input</code>, <code>user-country-value</code>, <code>country-listbox</code>, <code>country-option</code> (with <code>data-value</code>), <code>country-loading</code>, <code>country-no-results</code>, <code>country-error</code>, <code>user-status-group</code>, <code>user-status-&lt;value&gt;</code>, <code>user-skills-group</code>, <code>user-skill-&lt;value&gt;</code>, <code>user-dob-input</code>, <code>user-experience-slider</code>, <code>user-experience-value</code>, <code>user-bio-input</code>, <code>user-bio-counter</code>, <code>avatar-dropzone</code>, <code>avatar-browse</code>, <code>user-avatar-input</code>, <code>avatar-preview</code>, <code>avatar-file-name</code>, <code>avatar-remove</code></td></tr>
+  <tr><td>Field errors</td><td><code>user-&lt;field&gt;-error</code> for <code>name</code>, <code>email</code>, <code>username</code>, <code>password</code>, <code>role</code>, <code>country</code>, <code>dob</code>, <code>experience</code>, <code>status</code>, <code>skills</code>, <code>bio</code>, <code>avatar</code>. The invalid control (or group) has <code>aria-invalid="true"</code>.</td></tr>
   <tr><td>Confirm dialog</td><td><code>confirm-dialog</code>, <code>confirm-title</code>, <code>confirm-message</code>, <code>confirm-cancel</code>, <code>confirm-ok</code></td></tr>
   <tr><td>Toasts</td><td><code>toasts</code> (container), <code>toast-success</code>, <code>toast-error</code></td></tr>
 </table>
@@ -541,11 +594,10 @@ type Mutation {
 <h2>Making changes</h2>
 <h3>Adding a user field</h3>
 <ol>
-  <li>Add it to <code>USER_FIELDS</code> in <code>utils/userValidation.js</code>. Every field in that list is required on create.</li>
-  <li>Add it to the <code>User</code> constructor in <code>models/User.js</code> and to the object built in <code>createUser</code> / <code>bulkAddUsers</code> in <code>controllers/userController.js</code>.</li>
-  <li>Add it to the GraphQL <code>User</code> type, <code>NewUserInput</code>, and the <code>createUser</code> / <code>updateUser</code> arguments in <code>graphql.js</code>.</li>
-  <li>Add it to the seed users in <code>data/data-backup.json</code>. Existing users aren't re-validated, so without this they simply won't have the field.</li>
-  <li>Update the <code>@swagger</code> comments in <code>routes/users.js</code> and, if needed, the table, the Add User form and the inline edit in <code>public/</code>.</li>
+  <li>For an optional field, add its default to <code>PROFILE_DEFAULTS</code> and its check to <code>validateProfile()</code> in <code>public/scripts/userOptions.js</code>; <code>pickUserUpdates()</code>, the <code>User</code> model and the REST handlers pick it up from there. A required field goes in <code>USER_FIELDS</code> in <code>utils/userValidation.js</code> instead, and every client must then send it.</li>
+  <li>Add it to the GraphQL <code>User</code> type and to <code>PROFILE_ARGS</code> in <code>graphql.js</code>.</li>
+  <li>Add it to the seed users in <code>data/data-backup.json</code>.</li>
+  <li>Add it to <code>profileProperties</code> in <code>swagger.js</code>, and to the form in <code>usersPage.html</code> / <code>usersPage.js</code> (<code>fieldParts</code>, <code>readForm()</code>, <code>openUserDialog()</code>) with a <code>data-testid</code> and a <code>user-&lt;field&gt;-error</code> element.</li>
 </ol>
 <h3>Adding a REST endpoint</h3>
 <ol>

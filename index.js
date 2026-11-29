@@ -8,6 +8,7 @@ const userRoutes = require('./routes/users');
 const loginRoutes = require('./routes/login');
 const healthRoutes = require('./routes/health');
 const testSupportRoutes = require('./routes/testSupport');
+const optionsRoutes = require('./routes/options');
 const { apiKeyAuth, isValidApiKey } = require('./middleware/auth');
 const { resolveWorkspace, workspaceContext } = require('./middleware/workspace');
 const swaggerUi = require('swagger-ui-express');
@@ -19,8 +20,9 @@ const app = express();
 // Set PORT to run several copies side by side (e.g. in CI)
 const PORT = Number(process.env.PORT) || 9899;
 
-// Middleware: Parse JSON
-app.use(express.json());
+// Middleware: Parse JSON. Avatars arrive as data URLs inside the JSON (up to 200 KB of
+// image, about 270 KB as base64), so allow more than the default 100 KB.
+app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 // Middleware: Set Content-Type header for all responses
 app.use((req, res, next) => {
@@ -38,6 +40,7 @@ app.use('/api-docs/', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 // Public routes
 app.use('/api', healthRoutes);
 app.use('/api', loginRoutes);
+app.use('/api', optionsRoutes);
 
 // --- GraphQL Setup ---
 async function startApolloServer() {
@@ -59,7 +62,8 @@ async function startApolloServer() {
         }
     });
     await server.start();
-    server.applyMiddleware({ app, path: '/graphql' });
+    // Same body size limit as the REST API, so avatars fit
+    server.applyMiddleware({ app, path: '/graphql', bodyParserConfig: { limit: '1mb' } });
 
     // Protected routes (apply apiKeyAuth only here)
     app.use('/api/users', apiKeyAuth, workspaceContext, userRoutes);

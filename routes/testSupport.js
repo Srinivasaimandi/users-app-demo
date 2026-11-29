@@ -106,22 +106,16 @@ router.post("/reset", (req, res) => {
  *               users:
  *                 type: array
  *                 items:
- *                   type: object
- *                   required: [name, email, username, password]
- *                   properties:
- *                     name:
- *                       type: string
- *                     email:
- *                       type: string
- *                     username:
- *                       type: string
- *                     password:
- *                       type: string
+ *                   $ref: '#/components/schemas/NewUser'
  *     responses:
  *       201:
  *         description: Workspace seeded; returns all its users (without passwords)
  *       400:
  *         description: users is not an array, or a user is invalid or a duplicate
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidationError'
  */
 router.post("/seed", (req, res) => {
   const body = req.body || {};
@@ -138,10 +132,10 @@ router.post("/seed", (req, res) => {
 
   for (const userData of newUsers) {
     const fields = pickUserUpdates(userData);
-    const user = new User({ id: nextUserId(data), ...fields });
+    const user = new User({ ...fields, id: nextUserId(data) });
     const error = validateNewUser(data.users, user);
     if (error) {
-      return res.status(400).json({ message: error });
+      return res.status(400).json(error);
     }
     data.users.push(user);
   }
